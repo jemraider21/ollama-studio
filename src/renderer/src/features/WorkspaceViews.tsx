@@ -106,6 +106,9 @@ export function LeftSidebarContent({
     setDiscoverProviderId,
     settingsSubTab,
     setSettingsSubTab,
+    serverSubTab,
+    setServerSubTab,
+    trafficLogs,
     activeHostId,
     setActiveHost,
     setActiveTab
@@ -259,10 +262,6 @@ export function LeftSidebarContent({
       </div>
     );
   }
-
-  const serverSubTab = useAppStore((s) => s.serverSubTab);
-  const setServerSubTab = useAppStore((s) => s.setServerSubTab);
-  const trafficLogs = useAppStore((s) => s.trafficLogs);
 
   return (
     <div className="space-y-4">
