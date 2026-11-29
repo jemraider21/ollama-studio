@@ -90,6 +90,8 @@ export interface OllamaStudioApi {
   getRuntimeInfo: () => Promise<AppRuntimeInfo>;
   getHardwareInfo: (refresh?: boolean) => Promise<HardwareInfo>;
   openExternal: (url: string) => Promise<void>;
+  readClipboardText: () => Promise<string>;
+  writeClipboardText: (text: string) => Promise<void>;
 
   // Ollama host management & existing-installation discovery
   listHosts: () => Promise<OllamaHostProfile[]>;
@@ -103,6 +105,7 @@ export interface OllamaStudioApi {
   listInstalledModels: (hostUrl?: string) => Promise<InstalledOllamaModel[]>;
   showModel: (modelName: string, hostUrl?: string) => Promise<OllamaModelShowInfo>;
   listRunningModels: (hostUrl?: string) => Promise<RunningOllamaModel[]>;
+  loadModel: (modelName: string, hostUrl?: string) => Promise<void>;
   unloadModel: (modelName: string, hostUrl?: string) => Promise<void>;
   loadTunedModel: (input: LoadTunedModelInput) => Promise<void>;
   createTunedModel: (input: CreateTunedModelInput) => Promise<{ modelName: string }>;

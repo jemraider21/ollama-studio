@@ -9,6 +9,8 @@ const api: OllamaStudioApi = {
   getRuntimeInfo: () => ipcRenderer.invoke('app:getRuntimeInfo'),
   getHardwareInfo: (refresh) => ipcRenderer.invoke('app:getHardwareInfo', refresh),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
+  readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
+  writeClipboardText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
 
   listHosts: () => ipcRenderer.invoke('hosts:list'),
   saveHost: (host) => ipcRenderer.invoke('hosts:save', host),
@@ -23,6 +25,8 @@ const api: OllamaStudioApi = {
     ipcRenderer.invoke('ollama:showModel', modelName, hostUrl),
   listRunningModels: (hostUrl) =>
     ipcRenderer.invoke('ollama:listRunningModels', hostUrl),
+  loadModel: (modelName, hostUrl) =>
+    ipcRenderer.invoke('ollama:loadModel', modelName, hostUrl),
   unloadModel: (modelName, hostUrl) =>
     ipcRenderer.invoke('ollama:unloadModel', modelName, hostUrl),
   loadTunedModel: (input) => ipcRenderer.invoke('ollama:loadTunedModel', input),

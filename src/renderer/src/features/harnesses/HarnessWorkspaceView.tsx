@@ -3,6 +3,7 @@ import {
   Briefcase,
   Check,
   Code2,
+  Columns2,
   Copy,
   FileCode2,
   FolderOpen,
@@ -11,6 +12,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Rows2,
+  Square,
   Terminal,
   Trash2,
   Wrench,
@@ -67,6 +70,11 @@ export function HarnessWorkspaceView({
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
 
+  // Split-pane terminal layout state
+  const [splitLayout, setSplitLayout] = useState<'single' | 'horizontal' | 'vertical'>('single');
+  const [secondaryPtySessionId, setSecondaryPtySessionId] = useState<string | null>(null);
+  const [focusedPane, setFocusedPane] = useState<'primary' | 'secondary'>('primary');
+
   // Project Config Sync Modal state
   const [configPreview, setConfigPreview] = useState<ProjectConfigPreview | null>(null);
   const [configSyncMsg, setConfigSyncMsg] = useState<string | null>(null);
@@ -93,7 +101,7 @@ export function HarnessWorkspaceView({
     ? ptySessions.filter((s) => s.projectId === project.id)
     : [];
 
-  // Keep active PTY tab aligned to current project
+  // Keep active & secondary PTY tabs aligned to current project
   useEffect(() => {
     if (!project) return;
     if (
@@ -102,7 +110,20 @@ export function HarnessWorkspaceView({
     ) {
       setActivePtySessionId(projectSessions[projectSessions.length - 1].sessionId);
     }
-  }, [activePtySessionId, project, projectSessions, setActivePtySessionId]);
+    if (
+      secondaryPtySessionId &&
+      !projectSessions.some((s) => s.sessionId === secondaryPtySessionId)
+    ) {
+      const replacement = projectSessions.find((s) => s.sessionId !== activePtySessionId);
+      if (replacement) {
+        setSecondaryPtySessionId(replacement.sessionId);
+      } else {
+        setSecondaryPtySessionId(null);
+        setSplitLayout('single');
+        setFocusedPane('primary');
+      }
+    }
+  }, [activePtySessionId, project, projectSessions, secondaryPtySessionId, setActivePtySessionId]);
 
   const activeHarness =
     harnesses.find((h) => h.id === selectedHarnessId) ?? harnesses[0];
@@ -118,7 +139,10 @@ export function HarnessWorkspaceView({
     await onCreateProject({ name, kind, rootPath: picked });
   };
 
-  const handleLaunchHarness = async (overrideHarnessId?: string) => {
+  const handleLaunchHarness = async (
+    overrideHarnessId?: string,
+    options?: { targetPane?: 'primary' | 'secondary' }
+  ) => {
     if (!project) return;
     const targetHarnessId = overrideHarnessId ?? activeHarness?.id ?? 'shell';
     const providerId = selectedModel?.providerId ?? 'ollama-host:local-default';
@@ -127,6 +151,7 @@ export function HarnessWorkspaceView({
     setLaunching(true);
     setLaunchError(null);
     try {
+      const prevActiveId = activePtySessionId;
       const session = await window.ollamaStudio.launchHarnessPty({
         projectId: project.id,
         harnessId: targetHarnessId,
@@ -135,11 +160,52 @@ export function HarnessWorkspaceView({
         hostId: selectedModel?.hostId
       });
       addPtySession(session);
+      if (options?.targetPane === 'secondary') {
+        if (prevActiveId) {
+          setActivePtySessionId(prevActiveId);
+        }
+        setSecondaryPtySessionId(session.sessionId);
+        setFocusedPane('secondary');
+      } else {
+        setFocusedPane('primary');
+      }
     } catch (err) {
       setLaunchError(err instanceof Error ? err.message : 'Failed to launch harness');
     } finally {
       setLaunching(false);
     }
+  };
+
+  const handleToggleSplitLayout = async (nextLayout: 'horizontal' | 'vertical') => {
+    if (splitLayout === nextLayout) {
+      setSplitLayout('single');
+      setFocusedPane('primary');
+      return;
+    }
+
+    setSplitLayout(nextLayout);
+    const otherSession = projectSessions.find((s) => s.sessionId !== activePtySessionId);
+    if (otherSession) {
+      setSecondaryPtySessionId(otherSession.sessionId);
+      return;
+    }
+
+    // Only one tab exists so far — auto-open a pre-configured Project Shell in the second pane
+    await handleLaunchHarness('shell', { targetPane: 'secondary' });
+  };
+
+  const handleOpenInSplitPane = (sessionId: string) => {
+    if (sessionId === activePtySessionId) {
+      const other = projectSessions.find((s) => s.sessionId !== sessionId);
+      if (other) {
+        setActivePtySessionId(other.sessionId);
+      }
+    }
+    setSecondaryPtySessionId(sessionId);
+    if (splitLayout === 'single') {
+      setSplitLayout('horizontal');
+    }
+    setFocusedPane('secondary');
   };
 
   const handleCloseTab = async (sessionId: string) => {
@@ -236,7 +302,7 @@ export function HarnessWorkspaceView({
         <div className="max-w-2xl space-y-5 text-center">
           <div>
             <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-              Agent Harness Workspace
+              Projects &amp; Harnesses
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
               Organize your autonomous workflows into Bionic-style <strong>Code</strong>{' '}
@@ -408,68 +474,160 @@ export function HarnessWorkspaceView({
         </div>
       )}
 
-      {/* Multi-Tab Terminal Strip */}
+      {/* Multi-Tab Terminal Strip + Split Pane Controls */}
       {projectSessions.length > 0 && (
-        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-rail)] px-2 py-1">
-          {projectSessions.map((sess) => {
-            const isActive = sess.sessionId === activePtySessionId;
-            return (
-              <div
-                key={sess.sessionId}
-                onClick={() => setActivePtySessionId(sess.sessionId)}
-                className={cn(
-                  'group flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
-                  isActive
-                    ? 'border-[var(--accent)]/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
-                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                )}
-              >
-                <AgentStatusDot
-                  status={sess.activityStatus}
-                  exitCode={sess.exitCode}
-                  title={sess.statusReason}
-                />
-                <span className="font-medium">{sess.harnessName}</span>
-                {sess.modelId && (
-                  <span className="max-w-32 truncate font-mono text-[10px] text-[var(--text-muted)]">
-                    · {sess.modelId}
-                  </span>
-                )}
-                {sess.activityStatus === 'needs-attention' && (
-                  <AgentStatusPill
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-rail)] px-2 py-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+            {projectSessions.map((sess) => {
+              const isPrimary = sess.sessionId === activePtySessionId;
+              const isSecondary =
+                splitLayout !== 'single' && sess.sessionId === secondaryPtySessionId;
+              return (
+                <div
+                  key={sess.sessionId}
+                  onClick={() => {
+                    if (splitLayout !== 'single' && focusedPane === 'secondary') {
+                      if (sess.sessionId === activePtySessionId) {
+                        setFocusedPane('primary');
+                      } else {
+                        setSecondaryPtySessionId(sess.sessionId);
+                      }
+                    } else {
+                      if (splitLayout !== 'single' && sess.sessionId === secondaryPtySessionId) {
+                        setFocusedPane('secondary');
+                      } else {
+                        setActivePtySessionId(sess.sessionId);
+                        setFocusedPane('primary');
+                      }
+                    }
+                  }}
+                  className={cn(
+                    'group flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
+                    isPrimary
+                      ? 'border-[var(--accent)]/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                      : isSecondary
+                        ? 'border-emerald-500/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  )}
+                >
+                  <AgentStatusDot
                     status={sess.activityStatus}
                     exitCode={sess.exitCode}
-                    reason={sess.statusReason}
+                    title={sess.statusReason}
                   />
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleCloseTab(sess.sessionId);
-                  }}
-                  title="Close & terminate session"
-                  className="ml-0.5 rounded p-0.5 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            );
-          })}
+                  <span className="font-medium">{sess.harnessName}</span>
+                  {sess.modelId && (
+                    <span className="max-w-32 truncate font-mono text-[10px] text-[var(--text-muted)]">
+                      · {sess.modelId}
+                    </span>
+                  )}
+                  {splitLayout !== 'single' && (isPrimary || isSecondary) && (
+                    <span
+                      className={cn(
+                        'rounded px-1 py-0.2 font-mono text-[9px] font-semibold uppercase',
+                        isPrimary
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'bg-emerald-500/15 text-emerald-400'
+                      )}
+                    >
+                      {isPrimary ? '1' : '2'}
+                    </span>
+                  )}
+                  {sess.activityStatus === 'needs-attention' && (
+                    <AgentStatusPill
+                      status={sess.activityStatus}
+                      exitCode={sess.exitCode}
+                      reason={sess.statusReason}
+                    />
+                  )}
+                  {!isPrimary && projectSessions.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenInSplitPane(sess.sessionId);
+                      }}
+                      title="Open this tab in split pane"
+                      className="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+                    >
+                      <Columns2 className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleCloseTab(sess.sessionId);
+                    }}
+                    title="Close & terminate session"
+                    className="ml-0.5 rounded p-0.5 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
 
-          <button
-            type="button"
-            onClick={() => void handleLaunchHarness('shell')}
-            title="Open pre-configured Project Shell tab"
-            className="ml-1 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          >
-            <Plus className="h-3 w-3" />
-            Shell
-          </button>
+            <button
+              type="button"
+              onClick={() => void handleLaunchHarness('shell')}
+              title="Open pre-configured Project Shell tab"
+              className="ml-1 inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <Plus className="h-3 w-3" />
+              Shell
+            </button>
+          </div>
+
+          {/* Split-Pane Layout Controls */}
+          <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSplitLayout('single');
+                setFocusedPane('primary');
+              }}
+              title="Single pane view"
+              className={cn(
+                'rounded p-1 transition-colors',
+                splitLayout === 'single'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <Square className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleSplitLayout('horizontal')}
+              title="Split side-by-side (e.g. OpenCode + Shell)"
+              className={cn(
+                'rounded p-1 transition-colors',
+                splitLayout === 'horizontal'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <Columns2 className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleSplitLayout('vertical')}
+              title="Split top & bottom"
+              className={cn(
+                'rounded p-1 transition-colors',
+                splitLayout === 'vertical'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <Rows2 className="h-3 w-3" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Embedded Terminal Stage or Ready-to-Launch Card */}
+      {/* Embedded Terminal Stage (Single or Split Panes) or Ready-to-Launch Card */}
       <div className="relative min-h-0 flex-1 bg-[var(--bg-rail)]">
         {projectSessions.length === 0 ? (
           <div className="flex h-full items-center justify-center p-6">
@@ -572,7 +730,7 @@ export function HarnessWorkspaceView({
               </div>
             </div>
           </div>
-        ) : (
+        ) : splitLayout === 'single' ? (
           projectSessions.map((sess) => (
             <TerminalPane
               key={sess.sessionId}
@@ -580,6 +738,149 @@ export function HarnessWorkspaceView({
               visible={sess.sessionId === activePtySessionId}
             />
           ))
+        ) : (
+          <div
+            className={cn(
+              'flex h-full w-full min-h-0 min-w-0',
+              splitLayout === 'horizontal' ? 'flex-row' : 'flex-col'
+            )}
+          >
+            {/* Primary Pane */}
+            <div
+              className={cn(
+                'flex min-h-0 min-w-0 flex-1 flex-col',
+                splitLayout === 'horizontal'
+                  ? 'border-r border-[var(--border-strong)]'
+                  : 'border-b border-[var(--border-strong)]',
+                focusedPane === 'primary' && 'ring-1 ring-inset ring-[var(--accent)]/40'
+              )}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px]">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="rounded bg-[var(--accent-soft)] px-1 py-0.2 font-mono text-[9px] font-semibold text-[var(--accent)]">
+                    PANE 1
+                  </span>
+                  <select
+                    value={activePtySessionId ?? ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      if (nextId === secondaryPtySessionId) {
+                        setSecondaryPtySessionId(activePtySessionId);
+                      }
+                      setActivePtySessionId(nextId);
+                      setFocusedPane('primary');
+                    }}
+                    className="max-w-56 truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    {projectSessions.map((s) => (
+                      <option key={s.sessionId} value={s.sessionId}>
+                        {s.harnessName}
+                        {s.modelId ? ` · ${s.modelId}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <span className="hidden text-[10px] text-[var(--text-muted)] xl:inline">
+                  Right-click or Ctrl+Shift+C / V
+                </span>
+              </div>
+              <div className="relative min-h-0 flex-1">
+                {activeTabSession && (
+                  <TerminalPane
+                    key={activeTabSession.sessionId}
+                    sessionId={activeTabSession.sessionId}
+                    visible={true}
+                    onFocusPane={() => setFocusedPane('primary')}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Secondary Pane */}
+            <div
+              className={cn(
+                'flex min-h-0 min-w-0 flex-1 flex-col',
+                focusedPane === 'secondary' && 'ring-1 ring-inset ring-emerald-500/40'
+              )}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px]">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="rounded bg-emerald-500/15 px-1 py-0.2 font-mono text-[9px] font-semibold text-emerald-400">
+                    PANE 2
+                  </span>
+                  <select
+                    value={secondaryPtySessionId ?? ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      if (nextId === activePtySessionId) {
+                        setActivePtySessionId(secondaryPtySessionId);
+                      }
+                      setSecondaryPtySessionId(nextId);
+                      setFocusedPane('secondary');
+                    }}
+                    className="max-w-56 truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    {projectSessions
+                      .filter((s) => s.sessionId !== activePtySessionId)
+                      .map((s) => (
+                        <option key={s.sessionId} value={s.sessionId}>
+                          {s.harnessName}
+                          {s.modelId ? ` · ${s.modelId}` : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleLaunchHarness('shell', { targetPane: 'secondary' })
+                    }
+                    title="Launch a new Project Shell in Pane 2"
+                    className="inline-flex items-center gap-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                  >
+                    <Plus className="h-2.5 w-2.5" />
+                    Shell
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSplitLayout('single');
+                      setFocusedPane('primary');
+                    }}
+                    title="Close split view (keeps tabs running)"
+                    className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="relative min-h-0 flex-1">
+                {secondaryPtySessionId && secondaryPtySessionId !== activePtySessionId ? (
+                  <TerminalPane
+                    key={secondaryPtySessionId}
+                    sessionId={secondaryPtySessionId}
+                    visible={true}
+                    onFocusPane={() => setFocusedPane('secondary')}
+                  />
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-[var(--text-muted)]">
+                    <span>No second session selected.</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleLaunchHarness('shell', { targetPane: 'secondary' })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Open Project Shell Here
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         )}
       </div>
 

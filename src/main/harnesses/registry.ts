@@ -137,7 +137,10 @@ export const BUILTIN_HARNESSES: HarnessDefinition[] = [
     envTemplate: {
       OLLAMA_HOST: '{{ollamaUrl}}',
       OPENAI_BASE_URL: '{{baseUrl}}',
+      OPENAI_API_BASE: '{{baseUrl}}',
       OPENAI_API_KEY: '{{apiKey}}',
+      HERMES_INFERENCE_PROVIDER: '{{hermesProvider}}',
+      LLM_MODEL: '{{model}}',
       HERMES_MODEL: '{{model}}'
     },
     supportsProjectConfigSync: false
@@ -225,9 +228,19 @@ export function buildTemplateVariables(ctx: HarnessLaunchContext): Record<string
       ? ctx.baseUrl.replace(/\/v1\/?$/, '')
       : ctx.baseUrl;
 
+  const hermesProvider =
+    isOllama || ctx.providerType === 'openai-compatible'
+      ? 'custom'
+      : ctx.providerType === 'anthropic'
+        ? 'anthropic'
+        : ctx.providerType === 'openrouter'
+          ? 'openrouter'
+          : 'openai';
+
   return {
     model: ctx.modelId,
     aiderModel,
+    hermesProvider,
     baseUrl: ctx.baseUrl,
     ollamaUrl: ctx.ollamaUrl,
     anthropicBaseUrl,
@@ -265,14 +278,20 @@ export function buildHarnessLaunchSpec(
     env.OLLAMA_NUM_CTX = ctxStr;
   }
 
-  // OpenCode reads OPENCODE_CONFIG_CONTENT and --model <provider>/<model> ephemerally
-  // so it always targets the active/loaded model with its real context limit.
+  // OpenCode reads OPENCODE_CONFIG_CONTENT ephemerally; pass --standalone so it runs a
+  // private server that honors OPENCODE_CONFIG_CONTENT instead of attaching to a stale daemon.
+  // (Top-level `opencode` does not accept --model; model selection is declared in OPENCODE_CONFIG_CONTENT.)
   if (harness.id === 'opencode' && ctx.modelId.trim()) {
-    const providerKey = ctx.providerType === 'ollama-host' ? 'ollama' : ctx.providerId;
     if (args.length === 0) {
-      args.push('--model', `${providerKey}/${ctx.modelId}`);
+      args.push('--standalone');
     }
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify(buildOpenCodeConfigObject(ctx, null));
+  }
+
+  // Hermes Agent requires explicit `chat --provider <provider> --model <model>` flags
+  // alongside HERMES_INFERENCE_PROVIDER + OPENAI_BASE_URL to target local Ollama models.
+  if (harness.id === 'hermes' && ctx.modelId.trim() && args.length === 0) {
+    args.push('chat', '--provider', vars.hermesProvider, '--model', ctx.modelId);
   }
 
   if (ctx.providerType === 'anthropic' && ctx.apiKey) {

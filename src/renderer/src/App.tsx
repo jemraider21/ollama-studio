@@ -369,6 +369,11 @@ function StudioRoot() {
     }
   };
 
+  const handleLoadModel = async (modelName: string) => {
+    await window.ollamaStudio.loadModel(modelName, activeHostUrl);
+    void runningQuery.refetch();
+  };
+
   const handleUnloadModel = async (modelName: string) => {
     await window.ollamaStudio.unloadModel(modelName, activeHostUrl);
     void runningQuery.refetch();
@@ -493,6 +498,8 @@ function StudioRoot() {
         void allModelsQuery.refetch();
         void runningQuery.refetch();
       }}
+      onLoadModel={handleLoadModel}
+      onUnloadModel={handleUnloadModel}
       leftSidebarContent={
         <LeftSidebarContent
           activeTab={activeTab}
@@ -536,6 +543,7 @@ function StudioRoot() {
           onStartLocalOllama={handleStartLocalOllama}
           isStartingLocal={isStartingLocal}
           startMessage={startMessage}
+          onLoadModel={handleLoadModel}
           onUnloadModel={handleUnloadModel}
           onDeleteModel={handleDeleteModel}
           onDataChanged={refreshAllConfigData}

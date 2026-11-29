@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Cloud, Cpu, RefreshCw, Search, Zap } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Cloud,
+  Cpu,
+  Loader2,
+  Play,
+  Power,
+  RefreshCw,
+  Search,
+  Zap
+} from 'lucide-react';
 import type { RunningOllamaModel } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
 import { cn } from '@renderer/lib/cn';
@@ -12,6 +23,8 @@ interface UnifiedModelPickerProps {
   activeHostName: string;
   isLoading: boolean;
   onRefresh: () => void;
+  onLoadModel: (modelName: string) => Promise<void>;
+  onUnloadModel: (modelName: string) => Promise<void>;
 }
 
 export function UnifiedModelPicker({
@@ -19,14 +32,44 @@ export function UnifiedModelPicker({
   runningModels,
   activeHostName,
   isLoading,
-  onRefresh
+  onRefresh,
+  onLoadModel,
+  onUnloadModel
 }: UnifiedModelPickerProps) {
   const activeHostId = useAppStore((s) => s.activeHostId);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
+  const [busyAction, setBusyAction] = useState<{ model: string; kind: 'load' | 'unload' } | null>(
+    null
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const handleLoad = async (modelName: string) => {
+    setBusyAction({ model: modelName, kind: 'load' });
+    setActionError(null);
+    try {
+      await onLoadModel(modelName);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : `Failed to load ${modelName}`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUnload = async (modelName: string) => {
+    setBusyAction({ model: modelName, kind: 'unload' });
+    setActionError(null);
+    try {
+      await onUnloadModel(modelName);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : `Failed to unload ${modelName}`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -191,6 +234,12 @@ export function UnifiedModelPicker({
           </div>
 
           <div className="max-h-96 overflow-y-auto p-1.5">
+            {actionError && (
+              <div className="mb-2 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-400">
+                {actionError}
+              </div>
+            )}
+
             {/* Loaded on Server Section */}
             {filteredRunning.length > 0 && (
               <div className="mb-2 border-b border-[var(--border-subtle)] pb-2">
@@ -211,38 +260,61 @@ export function UnifiedModelPicker({
                       item.size > 0
                         ? Math.min(100, Math.round((item.size_vram / item.size) * 100))
                         : 0;
+                    const isUnloading =
+                      busyAction?.model === item.name && busyAction.kind === 'unload';
 
                     return (
-                      <button
+                      <div
                         key={`loaded::${item.name}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedModel(candidate);
-                          setOpen(false);
-                        }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                          'flex w-full items-center justify-between gap-1.5 rounded-md px-2 py-1 text-xs transition-colors',
                           isSelected
                             ? 'bg-emerald-500/15 text-emerald-300'
                             : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                         )}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
-                          <span className="truncate font-mono font-medium">{item.name}</span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
-                          {item.context_length ? (
-                            <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono font-medium text-[var(--accent)]">
-                              {formatContextLength(item.context_length)} ctx
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedModel(candidate);
+                            setOpen(false);
+                          }}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2 py-0.5 text-left"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                            <span className="truncate font-mono font-medium">{item.name}</span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                            {item.context_length ? (
+                              <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono font-medium text-[var(--accent)]">
+                                {formatContextLength(item.context_length)} ctx
+                              </span>
+                            ) : null}
+                            <span className="font-mono text-[var(--text-muted)]">
+                              {vramPct}% GPU
                             </span>
-                          ) : null}
-                          <span className="font-mono text-[var(--text-muted)]">
-                            {vramPct}% GPU
-                          </span>
-                          {isSelected && <Check className="h-3.5 w-3.5 text-emerald-400" />}
-                        </div>
-                      </button>
+                            {isSelected && <Check className="h-3.5 w-3.5 text-emerald-400" />}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleUnload(item.name);
+                          }}
+                          title="Unload from server memory"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-40"
+                        >
+                          {isUnloading ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          ) : (
+                            <Power className="h-2.5 w-2.5" />
+                          )}
+                          Eject
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -274,55 +346,98 @@ export function UnifiedModelPicker({
                       const isSelected =
                         selectedModel?.providerId === model.providerId &&
                         selectedModel?.id === model.id;
-                      const loadedMatch =
-                        model.providerId === activeProviderId
-                          ? runningByName.get(model.id)
-                          : undefined;
+                      const isActiveOllamaHost = model.providerId === activeProviderId;
+                      const loadedMatch = isActiveOllamaHost
+                        ? runningByName.get(model.id)
+                        : undefined;
                       const effectiveCtx = loadedMatch?.context_length ?? model.contextLength;
+                      const isBusyThis = busyAction?.model === model.id;
 
                       return (
-                        <button
+                        <div
                           key={`${model.providerId}::${model.id}`}
-                          type="button"
-                          onClick={() => {
-                            setSelectedModel(
-                              loadedMatch
-                                ? { ...model, contextLength: loadedMatch.context_length }
-                                : model
-                            );
-                            setOpen(false);
-                          }}
                           className={cn(
-                            'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                            'flex w-full items-center justify-between gap-1.5 rounded-md px-2 py-1 text-xs transition-colors',
                             isSelected
                               ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                               : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                           )}
                         >
-                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                            {loadedMatch && (
-                              <span
-                                title="Loaded in Ollama memory"
-                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
-                              />
-                            )}
-                            <span className="truncate font-medium">{model.displayName}</span>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
-                            {model.sizeBytes ? <span>{formatBytes(model.sizeBytes)}</span> : null}
-                            {effectiveCtx ? (
-                              <span
-                                className={cn(
-                                  loadedMatch &&
-                                    'rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-emerald-400'
-                                )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedModel(
+                                loadedMatch
+                                  ? { ...model, contextLength: loadedMatch.context_length }
+                                  : model
+                              );
+                              setOpen(false);
+                            }}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 py-0.5 text-left"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                              {loadedMatch && (
+                                <span
+                                  title="Loaded in Ollama memory"
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                                />
+                              )}
+                              <span className="truncate font-medium">{model.displayName}</span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                              {model.sizeBytes ? <span>{formatBytes(model.sizeBytes)}</span> : null}
+                              {effectiveCtx ? (
+                                <span
+                                  className={cn(
+                                    loadedMatch &&
+                                      'rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-emerald-400'
+                                  )}
+                                >
+                                  {formatContextLength(effectiveCtx)} ctx
+                                </span>
+                              ) : null}
+                              {isSelected && <Check className="h-3.5 w-3.5 text-[var(--accent)]" />}
+                            </div>
+                          </button>
+
+                          {isActiveOllamaHost &&
+                            (loadedMatch ? (
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleUnload(model.id);
+                                }}
+                                title="Unload from server memory"
+                                className="inline-flex shrink-0 items-center rounded border border-red-500/30 bg-red-500/10 p-1 text-red-400 hover:bg-red-500/20 disabled:opacity-40"
                               >
-                                {formatContextLength(effectiveCtx)} ctx
-                              </span>
-                            ) : null}
-                            {isSelected && <Check className="h-3.5 w-3.5 text-[var(--accent)]" />}
-                          </div>
-                        </button>
+                                {isBusyThis && busyAction.kind === 'unload' ? (
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                ) : (
+                                  <Power className="h-2.5 w-2.5" />
+                                )}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleLoad(model.id);
+                                }}
+                                title="Load model onto server with defaults"
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:border-emerald-500/40 hover:text-emerald-400 disabled:opacity-40"
+                              >
+                                {isBusyThis && busyAction.kind === 'load' ? (
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                ) : (
+                                  <Play className="h-2.5 w-2.5" />
+                                )}
+                                Load
+                              </button>
+                            ))}
+                        </div>
                       );
                     })}
                   </div>

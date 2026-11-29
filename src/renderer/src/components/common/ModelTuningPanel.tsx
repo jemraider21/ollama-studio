@@ -46,7 +46,7 @@ export function ModelTuningPanel({
   onReloaded,
   onAliasCreated
 }: ModelTuningPanelProps) {
-  const [numCtx, setNumCtx] = useState<number>(initialTuning?.numCtx ?? 32768);
+  const [numCtx, setNumCtx] = useState<number>(initialTuning?.numCtx ?? 4096);
   const [keepAlive, setKeepAlive] = useState<string>(initialTuning?.keepAlive ?? '15m');
   const [temperature, setTemperature] = useState<string>(
     initialTuning?.temperature !== undefined && initialTuning?.temperature !== null
@@ -58,8 +58,10 @@ export function ModelTuningPanel({
       ? String(initialTuning.numGpu)
       : ''
   );
+  const [nativeMaxCtx, setNativeMaxCtx] = useState<number | null>(null);
+  const [loadingDefaults, setLoadingDefaults] = useState(false);
   const [aliasName, setAliasName] = useState<string>(() =>
-    suggestTunedModelName(modelName, initialTuning?.numCtx ?? 32768)
+    suggestTunedModelName(modelName, initialTuning?.numCtx ?? 4096)
   );
   const [aliasTouched, setAliasTouched] = useState(false);
 
@@ -68,16 +70,72 @@ export function ModelTuningPanel({
     null
   );
 
+  // Reset and load each model's actual defaults from Ollama (/api/show) when modelName changes
   useEffect(() => {
+    let cancelled = false;
     setAliasTouched(false);
     setFeedback(null);
-  }, [modelName]);
-
-  useEffect(() => {
+    setKeepAlive(initialTuning?.keepAlive ?? '15m');
+    setTemperature(
+      initialTuning?.temperature !== undefined && initialTuning?.temperature !== null
+        ? String(initialTuning.temperature)
+        : ''
+    );
+    setNumGpu(
+      initialTuning?.numGpu !== undefined && initialTuning?.numGpu !== null
+        ? String(initialTuning.numGpu)
+        : ''
+    );
+    setNativeMaxCtx(null);
     if (initialTuning?.numCtx && initialTuning.numCtx > 0) {
       setNumCtx(initialTuning.numCtx);
+    } else {
+      setNumCtx(4096);
     }
-  }, [initialTuning?.numCtx, modelName]);
+
+    setLoadingDefaults(true);
+    void window.ollamaStudio
+      .showModel(modelName, hostUrl)
+      .then((info) => {
+        if (cancelled) return;
+        setNativeMaxCtx(info.contextLength ?? null);
+        // Only fall back to baked-in /api/show num_ctx if no live running context was provided
+        if (!initialTuning?.numCtx) {
+          setNumCtx(info.tunedNumCtx ?? 4096);
+        }
+        if (
+          initialTuning?.temperature === undefined &&
+          info.tunedTemperature !== null &&
+          info.tunedTemperature !== undefined
+        ) {
+          setTemperature(String(info.tunedTemperature));
+        }
+        if (
+          initialTuning?.numGpu === undefined &&
+          info.tunedNumGpu !== null &&
+          info.tunedNumGpu !== undefined
+        ) {
+          setNumGpu(String(info.tunedNumGpu));
+        }
+      })
+      .catch(() => {
+        // Keep clean defaults if /api/show is unavailable
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDefaults(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hostUrl,
+    initialTuning?.keepAlive,
+    initialTuning?.numCtx,
+    initialTuning?.numGpu,
+    initialTuning?.temperature,
+    modelName
+  ]);
 
   useEffect(() => {
     if (!aliasTouched) {
@@ -170,10 +228,18 @@ export function ModelTuningPanel({
         <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
           <Sliders className="h-3.5 w-3.5 text-[var(--accent)]" />
           Runtime Model Tuning
+          {loadingDefaults && (
+            <Loader2 className="h-3 w-3 animate-spin text-[var(--text-muted)]" />
+          )}
         </span>
-        <span className="font-mono text-[10px] text-[var(--text-muted)]">
-          {numCtx.toLocaleString()} ctx
-        </span>
+        <div className="flex items-center gap-2 font-mono text-[10px] text-[var(--text-muted)]">
+          {nativeMaxCtx ? (
+            <span>Max: {Math.round(nativeMaxCtx / 1024)}K</span>
+          ) : null}
+          <span className="text-[var(--text-secondary)]">
+            {numCtx.toLocaleString()} ctx
+          </span>
+        </div>
       </div>
 
       {/* Context Length Slider + Presets + Custom Input */}

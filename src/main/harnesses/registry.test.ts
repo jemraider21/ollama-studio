@@ -39,7 +39,7 @@ describe('HarnessRegistry & adapters', () => {
       modelTuning: { numCtx: 65536, keepAlive: '15m' }
     });
     expect(spec.command).toBe('opencode');
-    expect(spec.args).toEqual(['--model', 'ollama/qwen2.5-coder:14b']);
+    expect(spec.args).toEqual(['--standalone']);
     expect(spec.cwd).toBe('/home/alice/repo');
     expect(spec.env.OLLAMA_HOST).toBe('http://127.0.0.1:11434');
     expect(spec.env.OPENAI_BASE_URL).toBe('http://127.0.0.1:11434/v1');
@@ -56,6 +56,13 @@ describe('HarnessRegistry & adapters', () => {
     };
     expect(inlineCfg.model).toBe('ollama/qwen2.5-coder:14b');
     expect(inlineCfg.provider.ollama.models['qwen2.5-coder:14b'].limit.context).toBe(65536);
+
+    const hermes = BUILTIN_HARNESSES.find((h) => h.id === 'hermes')!;
+    const hermesSpec = buildHarnessLaunchSpec(hermes, BASE_CTX);
+    expect(hermesSpec.args).toEqual(['chat', '--provider', 'custom', '--model', 'qwen2.5-coder:14b']);
+    expect(hermesSpec.env.HERMES_INFERENCE_PROVIDER).toBe('custom');
+    expect(hermesSpec.env.OPENAI_BASE_URL).toBe('http://127.0.0.1:11434/v1');
+    expect(hermesSpec.env.LLM_MODEL).toBe('qwen2.5-coder:14b');
 
     const aider = BUILTIN_HARNESSES.find((h) => h.id === 'aider')!;
     const aiderSpec = buildHarnessLaunchSpec(aider, BASE_CTX);

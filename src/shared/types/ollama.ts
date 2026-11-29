@@ -70,6 +70,8 @@ export interface OllamaModelShowInfo {
   capabilities: string[];
   contextLength: number | null;
   tunedNumCtx?: number | null;
+  tunedTemperature?: number | null;
+  tunedNumGpu?: number | null;
   parameterCount: number | null;
   architecture: string | null;
 }

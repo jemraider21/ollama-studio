@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import type {
   ChatStreamEvent,
   CreateChatSessionInput,
@@ -49,6 +49,7 @@ import {
   deleteOllamaModel,
   listOllamaModels,
   listRunningOllamaModels,
+  loadOllamaModelDefault,
   loadOllamaModelWithTuning,
   normalizeHostUrl,
   pingOllamaHost,
@@ -239,6 +240,11 @@ export function registerIpcHandlers(): void {
     await shell.openExternal(url);
   });
 
+  ipcMain.handle('clipboard:readText', async (): Promise<string> => clipboard.readText());
+  ipcMain.handle('clipboard:writeText', (_event, text: string): void => {
+    clipboard.writeText(text);
+  });
+
   // Hosts & existing local Ollama discovery
   ipcMain.handle('hosts:list', () => configStore.listHosts());
 
@@ -273,6 +279,12 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('ollama:listRunningModels', (_event, hostUrl?: string) =>
     listRunningOllamaModels(hostUrl, findHostHeaders(hostUrl))
+  );
+
+  ipcMain.handle(
+    'ollama:loadModel',
+    (_event, modelName: string, hostUrl?: string) =>
+      loadOllamaModelDefault(modelName, hostUrl, findHostHeaders(hostUrl))
   );
 
   ipcMain.handle(

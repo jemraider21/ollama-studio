@@ -43,6 +43,7 @@ interface ServerViewProps {
   trafficLogs: TrafficLogEntry[];
   daemonState?: OllamaDaemonState;
   onRefreshModels: () => void;
+  onLoadModel: (modelName: string) => Promise<void>;
   onUnloadModel: (modelName: string) => Promise<void>;
   onStartProxy: () => Promise<void>;
   onStopProxy: () => Promise<void>;
@@ -70,6 +71,7 @@ export function ServerView({
   trafficLogs,
   daemonState,
   onRefreshModels,
+  onLoadModel,
   onUnloadModel,
   onStartProxy,
   onStopProxy,
@@ -91,13 +93,30 @@ export function ServerView({
   // Loaded & tuning state
   const [tuningModelName, setTuningModelName] = useState<string | null>(null);
   const [busyUnload, setBusyUnload] = useState<string | null>(null);
+  const [busyQuickLoad, setBusyQuickLoad] = useState(false);
+  const [quickLoadNotice, setQuickLoadNotice] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [preloadModelName, setPreloadModelName] = useState<string>('');
 
+  // Initialize preloadModelName once when empty or if the previously chosen model was deleted.
+  // Never overwrite a user's explicit dropdown choice with the header's selectedModel.
   useEffect(() => {
-    if (selectedModel?.providerType === 'ollama-host') {
+    const stillExists =
+      preloadModelName !== '' &&
+      installedModels.some((m) => m.name === preloadModelName);
+    if (stillExists) return;
+
+    if (
+      selectedModel?.providerType === 'ollama-host' &&
+      installedModels.some((m) => m.name === selectedModel.id)
+    ) {
       setPreloadModelName(selectedModel.id);
-    } else if (!preloadModelName && installedModels.length > 0) {
+    } else if (installedModels.length > 0) {
       setPreloadModelName(installedModels[0].name);
+    } else {
+      setPreloadModelName('');
     }
   }, [installedModels, preloadModelName, selectedModel]);
 
@@ -410,34 +429,86 @@ export function ServerView({
                     Load & Tune Any Installed Model
                   </h3>
                   <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                    Pick any local Ollama model to pre-load with custom context length or
-                    create a persistent zero-copy tuned alias.
+                    Pick any local Ollama model to load into memory with its defaults, tune
+                    context length, or save a zero-copy tuned variant.
                   </p>
                 </div>
-                <select
-                  value={preloadModelName}
-                  onChange={(e) => setPreloadModelName(e.target.value)}
-                  className="max-w-sm rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-                >
-                  {installedModels.map((m) => (
-                    <option key={m.name} value={m.name}>
-                      {m.name} ({formatBytes(m.size)})
-                    </option>
-                  ))}
-                </select>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={preloadModelName}
+                    onChange={(e) => {
+                      setPreloadModelName(e.target.value);
+                      setQuickLoadNotice(null);
+                    }}
+                    className="max-w-sm rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    {installedModels.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name} ({formatBytes(m.size)})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!preloadModelName || busyQuickLoad}
+                    onClick={async () => {
+                      if (!preloadModelName) return;
+                      setBusyQuickLoad(true);
+                      setQuickLoadNotice(null);
+                      try {
+                        await onLoadModel(preloadModelName);
+                        setQuickLoadNotice({
+                          kind: 'ok',
+                          text: `Loaded "${preloadModelName}" into memory with its default parameters.`
+                        });
+                      } catch (err) {
+                        setQuickLoadNotice({
+                          kind: 'err',
+                          text:
+                            err instanceof Error
+                              ? err.message
+                              : 'Failed to load model into memory'
+                        });
+                      } finally {
+                        setBusyQuickLoad(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-emerald-500/50 hover:text-emerald-400 disabled:opacity-40"
+                  >
+                    {busyQuickLoad ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                    {busyQuickLoad ? 'Loading...' : 'Load with Defaults'}
+                  </button>
+                </div>
               </div>
+
+              {quickLoadNotice && (
+                <div
+                  className={cn(
+                    'rounded-md border px-2.5 py-1.5 text-[11px]',
+                    quickLoadNotice.kind === 'ok'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                      : 'border-red-500/30 bg-red-500/10 text-red-400'
+                  )}
+                >
+                  {quickLoadNotice.text}
+                </div>
+              )}
 
               {preloadModelName && (
                 <ModelTuningPanel
                   key={preloadModelName}
                   modelName={preloadModelName}
                   hostUrl={activeHostUrl}
-                  initialTuning={{
-                    numCtx:
-                      runningModels.find((r) => r.name === preloadModelName)?.context_length ??
-                      32768,
-                    keepAlive: '15m'
-                  }}
+                  initialTuning={(() => {
+                    const running = runningModels.find((r) => r.name === preloadModelName);
+                    return running?.context_length
+                      ? { numCtx: running.context_length, keepAlive: '15m' }
+                      : undefined;
+                  })()}
                   onReloaded={onRefreshModels}
                   onAliasCreated={(newModelName) => {
                     onRefreshModels();

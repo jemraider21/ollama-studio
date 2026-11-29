@@ -34,12 +34,21 @@ export function inferModelSource(
   return 'ollama-library';
 }
 
-export function parseNumCtxFromParameters(parameters?: string): number | null {
+export function parseNumericParameter(
+  parameters: string | undefined,
+  key: string
+): number | null {
   if (!parameters) return null;
-  const match = parameters.match(/^\s*num_ctx\s+(\d+)/im);
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = parameters.match(new RegExp(`^\\s*${escapedKey}\\s+(-?\\d+(?:\\.\\d+)?)`, 'im'));
   if (!match) return null;
   const parsed = Number(match[1]);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function parseNumCtxFromParameters(parameters?: string): number | null {
+  const val = parseNumericParameter(parameters, 'num_ctx');
+  return val !== null && val > 0 ? Math.round(val) : null;
 }
 
 export function parseShowModelResponse(
@@ -80,6 +89,8 @@ export function parseShowModelResponse(
     capabilities,
     contextLength,
     tunedNumCtx: parseNumCtxFromParameters(parametersStr),
+    tunedTemperature: parseNumericParameter(parametersStr, 'temperature'),
+    tunedNumGpu: parseNumericParameter(parametersStr, 'num_gpu'),
     parameterCount,
     architecture
   };
@@ -243,6 +254,27 @@ export async function resolveEffectiveOllamaContextLength(
   }
 
   return null;
+}
+
+export async function loadOllamaModelDefault(
+  modelName: string,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<void> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ model: modelName, prompt: '', stream: false }),
+    signal: AbortSignal.timeout(60000)
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => '');
+    throw new Error(
+      `Failed to load "${modelName}" (HTTP ${response.status}): ${bodyText || response.statusText}`
+    );
+  }
 }
 
 export async function unloadOllamaModel(

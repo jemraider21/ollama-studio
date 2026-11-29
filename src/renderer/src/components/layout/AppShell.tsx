@@ -32,7 +32,7 @@ const PRIMARY_NAV: NavItem[] = [
   { id: 'discover', label: 'Discover', icon: Compass },
   { id: 'library', label: 'My Models', icon: HardDrive },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
-  { id: 'harnesses', label: 'Harnesses', icon: Bot },
+  { id: 'harnesses', label: 'Projects & Harnesses', icon: Bot },
   { id: 'server', label: 'Server & Proxy', icon: Radio }
 ];
 
@@ -48,6 +48,8 @@ interface AppShellProps {
   pullJobs: PullJob[];
   onRefreshPing: () => void;
   onRefreshModels: () => void;
+  onLoadModel: (modelName: string) => Promise<void>;
+  onUnloadModel: (modelName: string) => Promise<void>;
   leftSidebarContent: React.ReactNode;
   mainContent: React.ReactNode;
   rightSidebarContent: React.ReactNode;
@@ -65,6 +67,8 @@ export function AppShell({
   pullJobs,
   onRefreshPing,
   onRefreshModels,
+  onLoadModel,
+  onUnloadModel,
   leftSidebarContent,
   mainContent,
   rightSidebarContent
@@ -218,6 +222,8 @@ export function AppShell({
                 activeHostName={activeHostName}
                 isLoading={isLoadingModels}
                 onRefresh={onRefreshModels}
+                onLoadModel={onLoadModel}
+                onUnloadModel={onUnloadModel}
               />
               <button
                 type="button"

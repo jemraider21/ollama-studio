@@ -339,6 +339,7 @@ interface MainWorkspaceProps {
   onStartLocalOllama: () => Promise<void>;
   isStartingLocal: boolean;
   startMessage: string | null;
+  onLoadModel: (modelName: string) => Promise<void>;
   onUnloadModel: (modelName: string) => Promise<void>;
   onDeleteModel: (modelName: string) => Promise<void>;
   onDataChanged: () => void;
@@ -427,6 +428,8 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
         onStartLocalOllama={props.onStartLocalOllama}
         isStartingLocal={props.isStartingLocal}
         startMessage={props.startMessage}
+        onLoadModel={props.onLoadModel}
+        onUnloadModel={props.onUnloadModel}
         onDeleteModel={props.onDeleteModel}
       />
     );
@@ -465,6 +468,7 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
       trafficLogs={props.trafficLogs}
       daemonState={props.daemonState}
       onRefreshModels={props.onRefreshLibrary}
+      onLoadModel={props.onLoadModel}
       onUnloadModel={props.onUnloadModel}
       onStartProxy={props.onStartProxy}
       onStopProxy={props.onStopProxy}

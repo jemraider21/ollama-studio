@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   Download,
   HardDrive,
+  Loader2,
   Play,
+  Power,
   RefreshCw,
   Search,
   Trash2,
@@ -34,6 +36,8 @@ interface LibraryViewProps {
   onStartLocalOllama: () => Promise<void>;
   isStartingLocal: boolean;
   startMessage: string | null;
+  onLoadModel: (modelName: string) => Promise<void>;
+  onUnloadModel: (modelName: string) => Promise<void>;
   onDeleteModel: (modelName: string) => Promise<void>;
 }
 
@@ -54,6 +58,8 @@ export function LibraryView({
   onStartLocalOllama,
   isStartingLocal,
   startMessage,
+  onLoadModel,
+  onUnloadModel,
   onDeleteModel
 }: LibraryViewProps) {
   const {
@@ -69,6 +75,10 @@ export function LibraryView({
 
   const [search, setSearch] = useState('');
   const [busyModel, setBusyModel] = useState<string | null>(null);
+  const [busyRuntime, setBusyRuntime] = useState<{
+    model: string;
+    kind: 'load' | 'unload';
+  } | null>(null);
 
   const filteredModels = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -320,13 +330,60 @@ export function LibraryView({
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="inline-flex items-center gap-1">
+                            {isLoaded ? (
+                              <button
+                                type="button"
+                                disabled={busyRuntime !== null}
+                                onClick={async () => {
+                                  setBusyRuntime({ model: model.name, kind: 'unload' });
+                                  try {
+                                    await onUnloadModel(model.name);
+                                  } finally {
+                                    setBusyRuntime(null);
+                                  }
+                                }}
+                                title="Unload model from Ollama memory"
+                                className="inline-flex items-center gap-1 rounded border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[11px] text-red-400 hover:bg-red-500/20 disabled:opacity-40"
+                              >
+                                {busyRuntime?.model === model.name &&
+                                busyRuntime.kind === 'unload' ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Power className="h-3 w-3" />
+                                )}
+                                Eject
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyRuntime !== null}
+                                onClick={async () => {
+                                  setBusyRuntime({ model: model.name, kind: 'load' });
+                                  try {
+                                    await onLoadModel(model.name);
+                                  } finally {
+                                    setBusyRuntime(null);
+                                  }
+                                }}
+                                title="Load model into Ollama memory with its defaults"
+                                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-primary)] hover:border-emerald-500/40 hover:text-emerald-400 disabled:opacity-40"
+                              >
+                                {busyRuntime?.model === model.name &&
+                                busyRuntime.kind === 'load' ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Play className="h-3 w-3" />
+                                )}
+                                Load
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
                                 setSelectedModel({
                                   id: model.name,
                                   providerId: `ollama-host:${activeHostId}`,
-                                  providerName: 'Active Ollama',
+                                  providerName: 'Local Ollama',
                                   providerType: 'ollama-host',
                                   displayName: model.name,
                                   isLocal: true,

@@ -45,15 +45,17 @@ describe('ollama client helpers', () => {
     expect(info.capabilities).toEqual(['completion', 'tools']);
   });
 
-  it('extracts baked-in num_ctx from /api/show parameters text', () => {
+  it('extracts baked-in num_ctx, temperature, and num_gpu from /api/show parameters text', () => {
     expect(parseNumCtxFromParameters('temperature 0.7\nnum_ctx    65536\n')).toBe(65536);
     expect(parseNumCtxFromParameters('temperature 0.7')).toBeNull();
 
     const info = parseShowModelResponse('gemma-4-64k:latest', {
-      parameters: 'num_ctx 65536\ntemperature 0.6',
+      parameters: 'num_ctx 65536\ntemperature 0.6\nnum_gpu 42',
       model_info: { 'gemma4.context_length': 131072 }
     });
     expect(info.contextLength).toBe(131072);
     expect(info.tunedNumCtx).toBe(65536);
+    expect(info.tunedTemperature).toBe(0.6);
+    expect(info.tunedNumGpu).toBe(42);
   });
 });
