@@ -1,18 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Check,
   Copy,
   Loader2,
   Play,
+  Power,
   Radio,
+  RefreshCw,
   Search,
   Server,
+  Sliders,
   Square,
-  Trash2
+  Trash2,
+  Zap
 } from 'lucide-react';
 import type { OllamaPingResult } from '@shared/types/ipc';
-import type { LocalOllamaStatus } from '@shared/types/ollama';
+import type {
+  InstalledOllamaModel,
+  LocalOllamaStatus,
+  RunningOllamaModel
+} from '@shared/types/ollama';
 import type {
   OllamaDaemonConfig,
   OllamaDaemonState,
@@ -21,15 +29,21 @@ import type {
   ProxyStatus,
   TrafficLogEntry
 } from '@shared/types/server';
+import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
+import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
 
 interface ServerViewProps {
   pingResult?: OllamaPingResult;
   localStatus?: LocalOllamaStatus;
+  installedModels: InstalledOllamaModel[];
+  runningModels: RunningOllamaModel[];
   proxyStatus: ProxyStatus | null;
   trafficLogs: TrafficLogEntry[];
   daemonState?: OllamaDaemonState;
+  onRefreshModels: () => void;
+  onUnloadModel: (modelName: string) => Promise<void>;
   onStartProxy: () => Promise<void>;
   onStopProxy: () => Promise<void>;
   onUpdateProxyConfig: (patch: Partial<ProxyConfig>) => Promise<void>;
@@ -50,9 +64,13 @@ function formatTimeOnly(iso: string): string {
 export function ServerView({
   pingResult,
   localStatus,
+  installedModels,
+  runningModels,
   proxyStatus,
   trafficLogs,
   daemonState,
+  onRefreshModels,
+  onUnloadModel,
   onStartProxy,
   onStopProxy,
   onUpdateProxyConfig,
@@ -65,6 +83,23 @@ export function ServerView({
   const setServerSubTab = useAppStore((s) => s.setServerSubTab);
   const selectedTrafficId = useAppStore((s) => s.selectedTrafficId);
   const setSelectedTrafficId = useAppStore((s) => s.setSelectedTrafficId);
+  const activeHostId = useAppStore((s) => s.activeHostId);
+  const activeHostUrl = useAppStore((s) => s.activeHostUrl);
+  const selectedModel = useAppStore((s) => s.selectedModel);
+  const setSelectedModel = useAppStore((s) => s.setSelectedModel);
+
+  // Loaded & tuning state
+  const [tuningModelName, setTuningModelName] = useState<string | null>(null);
+  const [busyUnload, setBusyUnload] = useState<string | null>(null);
+  const [preloadModelName, setPreloadModelName] = useState<string>('');
+
+  useEffect(() => {
+    if (selectedModel?.providerType === 'ollama-host') {
+      setPreloadModelName(selectedModel.id);
+    } else if (!preloadModelName && installedModels.length > 0) {
+      setPreloadModelName(installedModels[0].name);
+    }
+  }, [installedModels, preloadModelName, selectedModel]);
 
   const [proxyBusy, setProxyBusy] = useState(false);
   const [proxyErr, setProxyErr] = useState<string | null>(null);
@@ -135,7 +170,20 @@ export function ServerView({
     <div className="mx-auto max-w-5xl space-y-4">
       {/* Sub-tab Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1">
+          <button
+            type="button"
+            onClick={() => setServerSubTab('loaded')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              serverSubTab === 'loaded'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Zap className="h-3.5 w-3.5" />
+            Loaded Models & Tuning ({runningModels.length})
+          </button>
           <button
             type="button"
             onClick={() => setServerSubTab('traffic')}
@@ -147,7 +195,7 @@ export function ServerView({
             )}
           >
             <Activity className="h-3.5 w-3.5" />
-            Inspecting Proxy & Traffic ({trafficLogs.length})
+            Proxy & Traffic ({trafficLogs.length})
           </button>
           <button
             type="button"
@@ -160,7 +208,7 @@ export function ServerView({
             )}
           >
             <Server className="h-3.5 w-3.5" />
-            Local Ollama Daemon & Tuning
+            Local Daemon & Tuning
           </button>
         </div>
 
@@ -168,11 +216,204 @@ export function ServerView({
           <span>
             Upstream:{' '}
             <code className="font-mono text-[var(--text-primary)]">
-              {pingResult?.hostUrl ?? 'http://127.0.0.1:11434'}
+              {pingResult?.hostUrl ?? activeHostUrl}
             </code>
           </span>
         </div>
       </div>
+
+      {/* Sub-tab 0: Dedicated Loaded Models & Model Tuning Hub */}
+      {serverSubTab === 'loaded' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Loaded Models in Memory (<code className="font-mono text-xs">/api/ps</code>)
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Tune context length, GPU offload, keep-alive, or save zero-copy tuned aliases
+                used across Chat Playground, OpenCode, Hermes, and external clients.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onRefreshModels}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
+
+          {runningModels.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)] p-8 text-center">
+              <Zap className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
+              <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">
+                No models are currently loaded in VRAM/RAM
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Pre-load and tune any installed Ollama model below, or send a request from
+                Chat / Harnesses.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {runningModels.map((item) => {
+                const vramPct =
+                  item.size > 0
+                    ? Math.min(100, Math.round((item.size_vram / item.size) * 100))
+                    : 0;
+                const isTuning =
+                  tuningModelName === item.name ||
+                  (tuningModelName === null && runningModels.length === 1);
+
+                return (
+                  <div
+                    key={item.name}
+                    className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                            {item.name}
+                          </span>
+                          {item.context_length ? (
+                            <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
+                              {item.context_length.toLocaleString()} ctx
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                          Total: {formatBytes(item.size)} · VRAM:{' '}
+                          {formatBytes(item.size_vram)} ({vramPct}% GPU / {100 - vramPct}%
+                          CPU)
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTuningModelName(isTuning ? '__none__' : item.name)
+                          }
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                            isTuning
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                          )}
+                        >
+                          <Sliders className="h-3.5 w-3.5" />
+                          {isTuning ? 'Hide Tuning' : 'Tune Context / VRAM'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyUnload === item.name}
+                          onClick={async () => {
+                            setBusyUnload(item.name);
+                            try {
+                              await onUnloadModel(item.name);
+                            } finally {
+                              setBusyUnload(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          {busyUnload === item.name ? 'Ejecting...' : 'Eject'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                      <div
+                        className="h-full bg-emerald-500 transition-all"
+                        style={{ width: `${vramPct}%` }}
+                      />
+                    </div>
+
+                    {isTuning && (
+                      <ModelTuningPanel
+                        modelName={item.name}
+                        hostUrl={activeHostUrl}
+                        initialTuning={{
+                          numCtx: item.context_length ?? 32768,
+                          keepAlive: '15m'
+                        }}
+                        onReloaded={onRefreshModels}
+                        onAliasCreated={(newModelName) => {
+                          onRefreshModels();
+                          setSelectedModel({
+                            id: newModelName,
+                            providerId: `ollama-host:${activeHostId}`,
+                            providerName: 'Active Ollama',
+                            providerType: 'ollama-host',
+                            displayName: newModelName,
+                            isLocal: true,
+                            capabilities: [],
+                            hostId: activeHostId
+                          });
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pre-load & Tune Any Installed Model */}
+          {installedModels.length > 0 && (
+            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                    Load & Tune Any Installed Model
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                    Pick any local Ollama model to pre-load with custom context length or
+                    create a persistent zero-copy tuned alias.
+                  </p>
+                </div>
+                <select
+                  value={preloadModelName}
+                  onChange={(e) => setPreloadModelName(e.target.value)}
+                  className="max-w-sm rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  {installedModels.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name} ({formatBytes(m.size)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {preloadModelName && (
+                <ModelTuningPanel
+                  key={preloadModelName}
+                  modelName={preloadModelName}
+                  hostUrl={activeHostUrl}
+                  onReloaded={onRefreshModels}
+                  onAliasCreated={(newModelName) => {
+                    onRefreshModels();
+                    setPreloadModelName(newModelName);
+                    setSelectedModel({
+                      id: newModelName,
+                      providerId: `ollama-host:${activeHostId}`,
+                      providerName: 'Active Ollama',
+                      providerType: 'ollama-host',
+                      displayName: newModelName,
+                      isLocal: true,
+                      capabilities: [],
+                      hostId: activeHostId
+                    });
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Sub-tab 1: Inspecting Proxy & Live Traffic Inspector */}
       {serverSubTab === 'traffic' && (

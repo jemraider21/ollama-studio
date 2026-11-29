@@ -5,9 +5,9 @@ import type { PullJob } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
 import type { ProxyStatus, TrafficLogEntry } from '@shared/types/server';
 
-export type LibrarySubTab = 'installed' | 'running' | 'pulls';
+export type LibrarySubTab = 'installed' | 'pulls';
 export type SettingsSubTab = 'providers' | 'hosts' | 'environment';
-export type ServerSubTab = 'traffic' | 'daemon';
+export type ServerSubTab = 'loaded' | 'traffic' | 'daemon';
 
 export interface ActiveChatStreamState {
   streamId: string;
@@ -92,7 +92,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectedHarnessId: 'opencode',
   ptySessions: [],
   activePtySessionId: null,
-  serverSubTab: 'traffic',
+  serverSubTab: 'loaded',
   proxyStatus: null,
   trafficLogs: [],
   selectedTrafficId: null,

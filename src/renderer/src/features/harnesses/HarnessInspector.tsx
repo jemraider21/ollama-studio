@@ -7,7 +7,8 @@ import {
   File,
   Folder,
   GitBranch,
-  RefreshCw
+  RefreshCw,
+  Sliders
 } from 'lucide-react';
 import type {
   HarnessDefinition,
@@ -15,8 +16,6 @@ import type {
   ProjectGitStatus,
   ProjectWorkspace
 } from '@shared/types/harnesses';
-import type { OllamaModelTuningParams } from '@shared/types/ollama';
-import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
@@ -29,11 +28,6 @@ interface HarnessInspectorProps {
   isRefreshingHealth: boolean;
   onRefreshProjectMeta: () => void;
   onRefreshHealth: () => void;
-  onSaveProjectTuning: (
-    project: ProjectWorkspace,
-    tuning: OllamaModelTuningParams
-  ) => Promise<void>;
-  onModelLibraryChanged: () => void;
 }
 
 export function HarnessInspector({
@@ -43,14 +37,12 @@ export function HarnessInspector({
   healthMap,
   isRefreshingHealth,
   onRefreshProjectMeta,
-  onRefreshHealth,
-  onSaveProjectTuning,
-  onModelLibraryChanged
+  onRefreshHealth
 }: HarnessInspectorProps) {
   const selectedModel = useAppStore((s) => s.selectedModel);
-  const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const selectedHarnessId = useAppStore((s) => s.selectedHarnessId);
-  const activeHostUrl = useAppStore((s) => s.activeHostUrl);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const setServerSubTab = useAppStore((s) => s.setServerSubTab);
   const [subdir, setSubdir] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -235,27 +227,31 @@ export function HarnessInspector({
         </div>
       </div>
 
-      {/* Per-Project Ollama Model Tuning (num_ctx, keep_alive, GPU layers, zero-copy alias) */}
+      {/* Shortcut to Dedicated Model Tuning Hub in Server & Proxy */}
       {selectedModel && selectedModel.providerType === 'ollama-host' && (
-        <ModelTuningPanel
-          key={`${project.id}::${selectedModel.id}`}
-          modelName={selectedModel.id}
-          hostUrl={activeHostUrl}
-          initialTuning={project.modelTuning}
-          compact
-          onTuningChange={(tuning) => {
-            void onSaveProjectTuning(project, tuning);
-          }}
-          onReloaded={onModelLibraryChanged}
-          onAliasCreated={(newModelName) => {
-            onModelLibraryChanged();
-            setSelectedModel({
-              ...selectedModel,
-              id: newModelName,
-              displayName: newModelName
-            });
-          }}
-        />
+        <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
+              <Sliders className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Model Runtime Tuning
+            </span>
+          </div>
+          <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+            Adjust context length (<code className="font-mono">num_ctx</code>), GPU layers,
+            or save a tuned alias for{' '}
+            <code className="font-mono text-[var(--text-primary)]">{selectedModel.id}</code>.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('server');
+              setServerSubTab('loaded');
+            }}
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+          >
+            Tune in Server & Proxy →
+          </button>
+        </div>
       )}
 
       {/* Ephemeral Launch Environment Preview */}

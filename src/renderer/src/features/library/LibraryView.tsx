@@ -5,10 +5,8 @@ import {
   Download,
   HardDrive,
   Play,
-  Power,
   RefreshCw,
   Search,
-  Sliders,
   Trash2,
   XCircle,
   Zap
@@ -21,7 +19,6 @@ import type {
   RunningOllamaModel
 } from '@shared/types/ollama';
 import { FitBadge } from '@renderer/components/common/FitBadge';
-import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes, formatDateShort, formatSpeed } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
@@ -37,7 +34,6 @@ interface LibraryViewProps {
   onStartLocalOllama: () => Promise<void>;
   isStartingLocal: boolean;
   startMessage: string | null;
-  onUnloadModel: (modelName: string) => Promise<void>;
   onDeleteModel: (modelName: string) => Promise<void>;
 }
 
@@ -58,7 +54,6 @@ export function LibraryView({
   onStartLocalOllama,
   isStartingLocal,
   startMessage,
-  onUnloadModel,
   onDeleteModel
 }: LibraryViewProps) {
   const {
@@ -67,14 +62,13 @@ export function LibraryView({
     selectedLibraryModelName,
     setSelectedLibraryModelName,
     setActiveTab,
+    setServerSubTab,
     activeHostId,
-    activeHostUrl,
     setSelectedModel
   } = useAppStore();
 
   const [search, setSearch] = useState('');
   const [busyModel, setBusyModel] = useState<string | null>(null);
-  const [tuningModelName, setTuningModelName] = useState<string | null>(null);
 
   const filteredModels = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -108,15 +102,6 @@ export function LibraryView({
       if (selectedLibraryModelName === modelName) {
         setSelectedLibraryModelName(null);
       }
-    } finally {
-      setBusyModel(null);
-    }
-  };
-
-  const handleUnload = async (modelName: string) => {
-    setBusyModel(modelName);
-    try {
-      await onUnloadModel(modelName);
     } finally {
       setBusyModel(null);
     }
@@ -191,7 +176,6 @@ export function LibraryView({
           {(
             [
               { id: 'installed', label: `Installed (${installedModels.length})` },
-              { id: 'running', label: `Loaded (${runningModels.length})` },
               { id: 'pulls', label: `Pull Queue (${pullJobs.length})` }
             ] as const
           ).map((tab) => (
@@ -296,10 +280,19 @@ export function LibraryView({
                               {model.name}
                             </span>
                             {isLoaded && (
-                              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveTab('server');
+                                  setServerSubTab('loaded');
+                                }}
+                                title="Open in Server & Proxy to tune or eject"
+                                className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400 hover:bg-emerald-500/25"
+                              >
                                 <Zap className="h-2.5 w-2.5" />
                                 Loaded
-                              </span>
+                              </button>
                             )}
                           </div>
                         </td>
@@ -367,114 +360,7 @@ export function LibraryView({
         </div>
       )}
 
-      {/* Sub-tab 2: Loaded in Memory (/api/ps) */}
-      {librarySubTab === 'running' && (
-        <div className="space-y-3">
-          {runningModels.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)] p-10 text-center">
-              <Zap className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
-              <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">
-                No models are currently loaded in VRAM/RAM
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Models loaded by Chat Playground, Agent Harnesses, or external clients appear
-                here automatically via <code className="font-mono">/api/ps</code>.
-              </p>
-            </div>
-          ) : (
-            runningModels.map((item) => {
-              const vramPct =
-                item.size > 0 ? Math.min(100, Math.round((item.size_vram / item.size) * 100)) : 0;
-              const isTuning = tuningModelName === item.name;
-              return (
-                <div
-                  key={item.name}
-                  className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                          {item.name}
-                        </span>
-                        {item.context_length ? (
-                          <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
-                            {item.context_length.toLocaleString()} ctx
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                        Total: {formatBytes(item.size)} · VRAM: {formatBytes(item.size_vram)} (
-                        {vramPct}% GPU / {100 - vramPct}% CPU)
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTuningModelName(isTuning ? null : item.name)
-                        }
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
-                          isTuning
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)]'
-                        )}
-                      >
-                        <Sliders className="h-3.5 w-3.5" />
-                        {isTuning ? 'Hide Tuning' : 'Tune Context / VRAM'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyModel === item.name}
-                        onClick={() => void handleUnload(item.name)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-50"
-                      >
-                        <Power className="h-3.5 w-3.5" />
-                        {busyModel === item.name ? 'Ejecting...' : 'Eject'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
-                    <div
-                      className="h-full bg-emerald-500 transition-all"
-                      style={{ width: `${vramPct}%` }}
-                    />
-                  </div>
-
-                  {isTuning && (
-                    <ModelTuningPanel
-                      modelName={item.name}
-                      hostUrl={activeHostUrl}
-                      initialTuning={{
-                        numCtx: item.context_length ?? 32768,
-                        keepAlive: '15m'
-                      }}
-                      onReloaded={onRefresh}
-                      onAliasCreated={(newModelName) => {
-                        onRefresh();
-                        setSelectedModel({
-                          id: newModelName,
-                          providerId: `ollama-host:${activeHostId}`,
-                          providerName: 'Active Ollama',
-                          providerType: 'ollama-host',
-                          displayName: newModelName,
-                          isLocal: true,
-                          capabilities: [],
-                          hostId: activeHostId
-                        });
-                      }}
-                    />
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* Sub-tab 3: Pull Queue */}
+      {/* Sub-tab 2: Pull Queue */}
       {librarySubTab === 'pulls' && (
         <div className="space-y-3">
           {pullJobs.length > 0 && (

@@ -75,6 +75,7 @@ export function AppShell({
     activeHostUrl,
     setActiveTab,
     setLibrarySubTab,
+    setServerSubTab,
     toggleTheme,
     toggleLeftSidebar,
     toggleRightSidebar
@@ -310,9 +311,10 @@ export function AppShell({
           <button
             type="button"
             onClick={() => {
-              setActiveTab('library');
-              setLibrarySubTab('running');
+              setActiveTab('server');
+              setServerSubTab('loaded');
             }}
+            title="Open Loaded Models & Tuning in Server & Proxy"
             className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
           >
             Loaded: {runningModels.length}

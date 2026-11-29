@@ -10,8 +10,7 @@ import type {
   ChatInferenceParams,
   ChatSessionSummary
 } from '@shared/types/chat';
-import type { ProjectKind, ProjectWorkspace } from '@shared/types/harnesses';
-import type { OllamaModelTuningParams } from '@shared/types/ollama';
+import type { ProjectKind } from '@shared/types/harnesses';
 import type { OllamaDaemonConfig, ProxyConfig } from '@shared/types/server';
 import { AppShell } from '@renderer/components/layout/AppShell';
 import {
@@ -289,26 +288,6 @@ function StudioRoot() {
     await window.ollamaStudio.killPtySession(sessionId);
     clearPtyBuffer(sessionId);
     removePtySession(sessionId);
-  };
-
-  const handleSaveProjectTuning = async (
-    project: ProjectWorkspace,
-    tuning: OllamaModelTuningParams
-  ) => {
-    await window.ollamaStudio.saveProject({
-      id: project.id,
-      name: project.name,
-      kind: project.kind,
-      rootPath: project.rootPath,
-      defaultHarnessId: project.defaultHarnessId,
-      defaultProviderId: project.defaultProviderId,
-      defaultModelId: project.defaultModelId,
-      configMode: project.configMode,
-      modelTuning: tuning,
-      extraEnv: project.extraEnv
-    });
-    void projectsQuery.refetch();
-    void qc.invalidateQueries({ queryKey: ['harness-launch-preview'] });
   };
 
   const handleStartProxy = async () => {
@@ -606,7 +585,6 @@ function StudioRoot() {
             void qc.invalidateQueries({ queryKey: ['project-files'] });
           }}
           onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
-          onSaveProjectTuning={handleSaveProjectTuning}
         />
       }
     />

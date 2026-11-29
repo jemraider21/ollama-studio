@@ -18,7 +18,6 @@ import type {
   InstalledOllamaModel,
   LocalOllamaStatus,
   OllamaHostProfile,
-  OllamaModelTuningParams,
   PullJob,
   RunningOllamaModel
 } from '@shared/types/ollama';
@@ -147,7 +146,6 @@ export function LeftSidebarContent({
   if (activeTab === 'library') {
     const items = [
       { id: 'installed' as const, label: 'Installed Models', badge: installedCount },
-      { id: 'running' as const, label: 'Loaded in Memory', badge: runningCount },
       { id: 'pulls' as const, label: 'Pull Queue', badge: pullCount }
     ];
     return (
@@ -268,6 +266,11 @@ export function LeftSidebarContent({
       <div className="space-y-1">
         {(
           [
+            {
+              id: 'loaded' as const,
+              label: 'Loaded Models & Tuning',
+              badge: runningCount
+            },
             { id: 'traffic' as const, label: 'Proxy & Traffic', badge: trafficLogs.length },
             { id: 'daemon' as const, label: 'Local Daemon & Tuning', badge: null }
           ]
@@ -424,7 +427,6 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
         onStartLocalOllama={props.onStartLocalOllama}
         isStartingLocal={props.isStartingLocal}
         startMessage={props.startMessage}
-        onUnloadModel={props.onUnloadModel}
         onDeleteModel={props.onDeleteModel}
       />
     );
@@ -457,9 +459,13 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
     <ServerView
       pingResult={props.pingResult}
       localStatus={props.localStatus}
+      installedModels={props.installedModels}
+      runningModels={props.runningModels}
       proxyStatus={props.proxyStatus}
       trafficLogs={props.trafficLogs}
       daemonState={props.daemonState}
+      onRefreshModels={props.onRefreshLibrary}
+      onUnloadModel={props.onUnloadModel}
       onStartProxy={props.onStartProxy}
       onStopProxy={props.onStopProxy}
       onUpdateProxyConfig={props.onUpdateProxyConfig}
@@ -483,8 +489,7 @@ export function RightInspectorContent({
   onModelMutated,
   onUpdateChatSession,
   onRefreshProjectMeta,
-  onRefreshHarnessHealth,
-  onSaveProjectTuning
+  onRefreshHarnessHealth
 }: {
   activeTab: NavigationTab;
   hardwareInfo?: HardwareInfo;
@@ -501,10 +506,6 @@ export function RightInspectorContent({
   }) => Promise<void>;
   onRefreshProjectMeta: () => void;
   onRefreshHarnessHealth: () => void;
-  onSaveProjectTuning: (
-    project: ProjectWorkspace,
-    tuning: OllamaModelTuningParams
-  ) => Promise<void>;
 }) {
   const trafficLogs = useAppStore((s) => s.trafficLogs);
   const selectedTrafficId = useAppStore((s) => s.selectedTrafficId);
@@ -524,8 +525,6 @@ export function RightInspectorContent({
         isRefreshingHealth={isRefreshingHarnessHealth}
         onRefreshProjectMeta={onRefreshProjectMeta}
         onRefreshHealth={onRefreshHarnessHealth}
-        onSaveProjectTuning={onSaveProjectTuning}
-        onModelLibraryChanged={onModelMutated}
       />
     );
   }

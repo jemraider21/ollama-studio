@@ -165,8 +165,8 @@ export function ModelTuningPanel({
         </span>
       </div>
 
-      {/* Context Length Presets + Custom Input */}
-      <div className="space-y-1.5">
+      {/* Context Length Slider + Presets + Custom Input */}
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-[var(--text-secondary)]">Context Length (num_ctx)</span>
           <input
@@ -182,6 +182,22 @@ export function ModelTuningPanel({
             className="w-24 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-0.5 text-right font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
           />
         </div>
+        <input
+          type="range"
+          min={0}
+          max={CTX_PRESETS.length - 1}
+          step={1}
+          value={Math.max(
+            0,
+            CTX_PRESETS.findIndex((preset) => preset >= numCtx)
+          )}
+          onChange={(e) => {
+            const preset = CTX_PRESETS[Number(e.target.value)] ?? 32768;
+            setNumCtx(preset);
+            emitChange({ numCtx: preset });
+          }}
+          className="w-full accent-[var(--accent)]"
+        />
         <div className="flex flex-wrap gap-1">
           {CTX_PRESETS.map((preset) => (
             <button
