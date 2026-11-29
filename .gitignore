@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+out/
+dist/
+*.tsbuildinfo
+build-flatpak/
+.flatpak-builder/
+repo/
+*.flatpak
+
+# Logs & OS files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/

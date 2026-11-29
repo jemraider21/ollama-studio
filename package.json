@@ -1,0 +1,46 @@
+{
+  "name": "ollama-studio",
+  "version": "0.1.0",
+  "description": "Linux-first, Flatpak-ready desktop studio for Ollama with pluggable model discovery, Cloud AI providers, and a harness-agnostic agent workspace.",
+  "license": "GPL-3.0-only",
+  "author": "jemraider21",
+  "homepage": "https://github.com/jemraider21/ollama-studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jemraider21/ollama-studio.git"
+  },
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "package:linux-dir": "pnpm build && electron-builder --linux dir",
+    "flatpak:build": "pnpm package:linux-dir && flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.jemraider21.OllamaStudio.yml"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.3.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.8",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.5.2",
+    "electron": "^36.3.2",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^3.1.0",
+    "tailwindcss": "^4.1.8",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.2"
+  }
+}

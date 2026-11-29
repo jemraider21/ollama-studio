@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Ollama Studio
+Comment=Desktop studio for Ollama with model discovery, Cloud AI providers, and pluggable agent harnesses
+Exec=ollama-studio %U
+Icon=io.github.jemraider21.OllamaStudio
+Terminal=false
+Type=Application
+Categories=Development;Utility;
+Keywords=Ollama;LLM;AI;HuggingFace;OpenCode;Hermes;Agent;
+StartupWMClass=Ollama Studio

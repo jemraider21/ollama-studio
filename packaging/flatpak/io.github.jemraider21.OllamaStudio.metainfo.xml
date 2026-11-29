@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jemraider21.OllamaStudio</id>
+  <name>Ollama Studio</name>
+  <summary>LM Studio-inspired desktop app for Ollama with pluggable model discovery and agent harnesses</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.jemraider21">
+    <name>jemraider21</name>
+  </developer>
+  <description>
+    <p>
+      Ollama Studio is a Linux-first desktop interface for Ollama featuring pluggable model
+      discovery (Ollama Library, Hugging Face GGUF, custom registries, and Cloud AI providers),
+      a multi-session Chat Playground, a local inspecting proxy, and a harness-agnostic Agent
+      Workspace supporting OpenCode, Hermes, and custom CLI harnesses.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.jemraider21.OllamaStudio.desktop</launchable>
+  <url type="homepage">https://github.com/jemraider21/ollama-studio</url>
+  <url type="bugtracker">https://github.com/jemraider21/ollama-studio/issues</url>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-11-29">
+      <description>
+        <p>Initial Phase 0 project bootstrap with Electron + React + TypeScript shell and Flatpak packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>

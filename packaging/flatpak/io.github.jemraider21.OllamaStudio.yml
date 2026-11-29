@@ -1,0 +1,47 @@
+app-id: io.github.jemraider21.OllamaStudio
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+command: ollama-studio
+separate-locales: false
+
+finish-args:
+  # GUI display (Wayland native with X11 fallback) & GPU acceleration
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Local/remote Ollama API, Ollama Library, Hugging Face, and Cloud AI APIs
+  - --share=network
+  # Audio/notifications & system keyring for Electron safeStorage (API keys)
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+  # Host execution bridge (flatpak-spawn --host) for CLI harnesses (OpenCode, Hermes, etc.) and host Ollama
+  - --talk-name=org.freedesktop.Flatpak
+  # Developer workspace access for Code & Work agent projects
+  - --filesystem=home
+
+modules:
+  - name: ollama-studio
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/main
+      - cp -r linux-unpacked/* /app/main/
+      - install -Dm755 run.sh /app/bin/ollama-studio
+      - install -Dm644 io.github.jemraider21.OllamaStudio.desktop /app/share/applications/io.github.jemraider21.OllamaStudio.desktop
+      - install -Dm644 io.github.jemraider21.OllamaStudio.metainfo.xml /app/share/metainfo/io.github.jemraider21.OllamaStudio.metainfo.xml
+      - install -Dm644 ollama-studio.svg /app/share/icons/hicolor/scalable/apps/io.github.jemraider21.OllamaStudio.svg
+    sources:
+      - type: dir
+        path: ../../dist/linux-unpacked
+        dest: linux-unpacked
+      - type: file
+        path: run.sh
+      - type: file
+        path: io.github.jemraider21.OllamaStudio.desktop
+      - type: file
+        path: io.github.jemraider21.OllamaStudio.metainfo.xml
+      - type: file
+        path: ollama-studio.svg

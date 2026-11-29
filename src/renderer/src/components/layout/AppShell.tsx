@@ -1,0 +1,248 @@
+import type { ComponentType } from 'react';
+import {
+  Bot,
+  Compass,
+  HardDrive,
+  MessageSquare,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Radio,
+  RefreshCw,
+  Settings,
+  Sun
+} from 'lucide-react';
+import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
+import { cn } from '@renderer/lib/cn';
+import { useAppStore } from '@renderer/store/useAppStore';
+
+interface NavItem {
+  id: NavigationTab;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+}
+
+const PRIMARY_NAV: NavItem[] = [
+  { id: 'discover', label: 'Discover', icon: Compass },
+  { id: 'library', label: 'My Models', icon: HardDrive },
+  { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'harnesses', label: 'Harnesses', icon: Bot },
+  { id: 'server', label: 'Server & Proxy', icon: Radio }
+];
+
+interface AppShellProps {
+  runtimeInfo?: AppRuntimeInfo;
+  pingResult?: OllamaPingResult;
+  isPinging: boolean;
+  onRefreshPing: () => void;
+  leftSidebarContent: React.ReactNode;
+  mainContent: React.ReactNode;
+  rightSidebarContent: React.ReactNode;
+}
+
+export function AppShell({
+  runtimeInfo,
+  pingResult,
+  isPinging,
+  onRefreshPing,
+  leftSidebarContent,
+  mainContent,
+  rightSidebarContent
+}: AppShellProps) {
+  const {
+    activeTab,
+    theme,
+    leftSidebarOpen,
+    rightSidebarOpen,
+    activeHostUrl,
+    setActiveTab,
+    toggleTheme,
+    toggleLeftSidebar,
+    toggleRightSidebar
+  } = useAppStore();
+
+  const activeNavLabel =
+    PRIMARY_NAV.find((item) => item.id === activeTab)?.label ?? 'Settings';
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Main workspace row */}
+      <div className="flex min-h-0 flex-1">
+        {/* Left Icon Rail */}
+        <aside className="flex w-13 shrink-0 flex-col items-center justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-rail)] py-2.5">
+          <div className="flex flex-col items-center gap-1.5">
+            <div
+              className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-xs font-bold tracking-tight text-[var(--accent)]"
+              title="Ollama Studio"
+            >
+              OS
+            </div>
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={item.label}
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-md transition-colors',
+                    isActive
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4.5 w-4.5" />
+              ) : (
+                <Moon className="h-4.5 w-4.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              title="Settings"
+              className={cn(
+                'flex h-9 w-9 items-center justify-center rounded-md transition-colors',
+                activeTab === 'settings'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <Settings className="h-4.5 w-4.5" />
+            </button>
+          </div>
+        </aside>
+
+        {/* Collapsible Left Sidebar */}
+        {leftSidebarOpen && (
+          <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3">
+              <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                {activeNavLabel}
+              </span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+              {leftSidebarContent}
+            </div>
+          </aside>
+        )}
+
+        {/* Center Pane */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Top Bar */}
+          <header className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleLeftSidebar}
+                title="Toggle left sidebar"
+                className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <PanelLeft className="h-4 w-4" />
+              </button>
+              <span className="font-semibold text-[var(--text-primary)]">
+                {activeNavLabel}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                <span>Unified Model Picker · Phase 1</span>
+              </div>
+              <button
+                type="button"
+                onClick={toggleRightSidebar}
+                title="Toggle right inspector"
+                className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <PanelRight className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* Main Content Area */}
+          <main className="min-h-0 flex-1 overflow-y-auto p-5">{mainContent}</main>
+        </div>
+
+        {/* Collapsible Right Inspector */}
+        {rightSidebarOpen && (
+          <aside className="flex w-72 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3">
+              <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Inspector
+              </span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              {rightSidebarContent}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* Persistent Bottom Status Bar */}
+      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-3 text-[11px] text-[var(--text-secondary)]">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onRefreshPing}
+            className="flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
+            title="Click to re-check Ollama host connection"
+          >
+            <span
+              className={cn(
+                'h-2 w-2 rounded-full',
+                pingResult?.connected
+                  ? 'bg-[var(--success)]'
+                  : 'bg-[var(--warning)]'
+              )}
+            />
+            <span>
+              Ollama ({activeHostUrl}):{' '}
+              {pingResult?.connected
+                ? `v${pingResult.version} (${pingResult.latencyMs}ms)`
+                : 'Offline'}
+            </span>
+            <RefreshCw
+              className={cn('h-3 w-3 text-[var(--text-muted)]', isPinging && 'animate-spin')}
+            />
+          </button>
+
+          <span className="text-[var(--border-strong)]">|</span>
+          <span>Proxy: Off</span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span
+            className={cn(
+              'rounded px-1.5 py-0.5 text-[10px] font-medium',
+              runtimeInfo?.isFlatpak
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+            )}
+          >
+            {runtimeInfo?.isFlatpak ? 'Flatpak Sandbox' : 'Native Linux'}
+          </span>
+          <span className="text-[var(--text-muted)]">
+            v{runtimeInfo?.appVersion ?? '0.1.0'}
+          </span>
+        </div>
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,306 @@
+# Ollama Studio — Software Specification
+
+> **Status:** v1.0 (Approved Baseline)  
+> **License:** GPL-3.0  
+> **Target Platform:** Linux (Flatpak-first — `io.github.jemraider21.OllamaStudio`, Electron desktop application)  
+> **Stack:** Electron · React · TypeScript · Vite · Tailwind CSS · SQLite · xterm.js / node-pty  
+> **Repository:** Public GitHub repository (`jemraider21/ollama-studio`)
+
+---
+
+## 1. Vision & Goals
+
+**Ollama Studio** is an open-source, Linux-first desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by **LM Studio Bionic**.
+
+### Core Pillars
+
+1. **Ollama-Native, Zero Duplication** — Operates directly against your local or remote Ollama instances without maintaining a separate model store or conflicting inference runtime.
+2. **Pluggable Model Discovery** — Ships with first-class search and one-click pulling from **Ollama Library (`ollama.com`)** and **Hugging Face (`hf.co` GGUF)**, built on an extensible provider architecture so users can add custom registries or OpenAI-compatible remote providers.
+3. **Harness-Agnostic Agent Workspace** — Provides Bionic-style **Code** and **Work** project workspaces that work with *any* AI agent harness (**OpenCode**, **Hermes**, Aider, Claude Code, OpenClaw, or user-defined harnesses) via a **hybrid** embedded-terminal + structured-protocol UI.
+4. **First-Class Linux & Flatpak Packaging** — Designed from day one to run cleanly as a **Flatpak** (as well as native Linux builds), with explicit support for communicating with the host Ollama daemon and launching host-installed CLI harnesses.
+
+---
+
+## 2. Target Platform & Tech Stack
+
+### 2.1 Application Stack
+
+| Layer | Technology | Rationale |
+| :--- | :--- | :--- |
+| **Desktop Shell** | Electron (LTS) | Matches LM Studio's ecosystem, mature Linux/Wayland/X11 support, strong Flatpak BaseApp (`org.electronjs.Electron2.BaseApp`). |
+| **Frontend UI** | React + TypeScript + Vite | Fast HMR, strong typing across IPC boundaries, rich component ecosystem. |
+| **Styling & Components** | Tailwind CSS + Radix UI / shadcn/ui | Clean, dense desktop UI matching developer tool aesthetics with accessible primitives. |
+| **State & Data** | Zustand + TanStack Query | Lightweight local UI state + caching/polling for Ollama API endpoints. |
+| **Local Persistence** | SQLite (`better-sqlite3`) | Fast, single-file local storage for chat sessions, messages, project metadata, and traffic logs. |
+| **Embedded Terminal** | `xterm.js` + `node-pty` | Full interactive PTY support for TUI/CLI agent harnesses (OpenCode, Hermes, etc.). |
+| **Packaging** | Flatpak (`flatpak-builder` + `zypak`) | Primary Linux distribution format; optional AppImage / `.deb` / `.tar.gz` via `electron-builder`. |
+
+### 2.2 Linux & Flatpak Sandbox Architecture
+
+Running an Electron app inside a Flatpak sandbox while interacting with host-level Ollama and CLI harnesses requires explicit design from the start:
+
+- **BaseApp & Runtime:** `org.freedesktop.Platform` + `org.electronjs.Electron2.BaseApp` using `zypak-wrapper` for Chromium sandbox compatibility.
+- **Network Access (`--share=network`):** Required to reach local Ollama (`http://127.0.0.1:11434`), remote LAN Ollama hosts, Ollama Library, and Hugging Face APIs.
+- **Project Directory Access:** Uses XDG Desktop Portals for folder picking (with optional `--filesystem=home` or user-granted paths for smooth developer workflows in Code/Work projects).
+- **Host Binary & Harness Execution (`--talk-name=org.freedesktop.Flatpak`):**
+  - When `FLATPAK_ID` is detected in the environment, the Main Process routes PTY harness spawning and optional `ollama` CLI checks through `flatpak-spawn --host` so host-installed tools (`opencode`, `hermes`, `git`, `ollama`, user shells) work seamlessly.
+  - When running outside Flatpak (native dev/AppImage), processes spawn directly via `node-pty` / `child_process`.
+  - A clear indicator in Settings shows sandbox mode (Flatpak vs. Native) and verifies host bridge availability.
+- **XDG Directories:** Config, database, and cache files strictly follow XDG Base Directory specs (`$XDG_CONFIG_HOME/ollama-studio`, `$XDG_DATA_HOME/ollama-studio`, `$XDG_CACHE_HOME/ollama-studio`), mapping cleanly to `~/.var/app/io.github.jemraider21.OllamaStudio/...` under Flatpak.
+
+### 2.3 UI Layout & Visual Design
+
+- **Desktop-First Aesthetic:** Dense, high-contrast developer interface inspired by LM Studio, featuring a **left icon rail** (Discover, Library, Chat, Harnesses, Server/Inspector, Settings), **collapsible sidebars** (session/project lists on the left, model/inference parameters on the right), and a persistent **bottom status bar** (active host/provider, loaded model, VRAM/RAM indicator, proxy status).
+- **Theming:** Dark mode by default with a first-class **dark / light theme toggle** (and optional system preference sync).
+
+---
+
+## 3. Core Feature Modules (v1.0)
+
+### 3.1 Model Discovery & Library
+
+#### A. Pluggable Model Provider Architecture
+All model search and pull sources implement a unified `ModelProvider` interface:
+
+```ts
+export interface ModelProvider {
+  id: string;
+  name: string;
+  type:
+    | 'ollama-registry'
+    | 'huggingface'
+    | 'oci-registry'
+    | 'openai-compatible'
+    | 'anthropic'
+    | 'google-gemini';
+  enabled: boolean;
+  supportsSearch: boolean;
+  supportsPull: boolean;      // true for local/Ollama pull sources; false for cloud inference APIs
+  supportsInference: boolean; // true for Ollama hosts & cloud/remote API providers
+  config: Record<string, unknown>; // baseUrl, custom headers (API keys stored in safeStorage)
+  search?(query: ModelSearchQuery): Promise<ModelSearchResult[]>;
+  getVariants?(modelId: string): Promise<ModelVariant[]>; // tags, quants, sizes
+  resolvePullRef?(modelId: string, variantId: string): string; // e.g. "qwen2.5-coder:14b" or "hf.co/..."
+  listModels?(): Promise<InferenceModel[]>; // for inference-capable providers
+}
+```
+
+- **Built-in Pull Provider 1 — Ollama Library (`ollama.com`):**
+  - Search and browse models with filters (capabilities: `tools`, `vision`, `thinking`, `embedding`; parameter size; recency) via a cached search adapter with direct `model:tag` pull fallback.
+  - View available tags, parameter counts, quantization, and disk size.
+  - One-click pull via `POST /api/pull`.
+- **Built-in Pull Provider 2 — Hugging Face (`huggingface.co`):**
+  - Search GGUF repositories via the Hugging Face Hub API.
+  - Inspect individual GGUF files/quantizations (`Q4_K_M`, `Q5_K_M`, `Q8_0`, `IQ4_XS`, etc.) with exact file sizes and VRAM estimates.
+  - Pull directly into Ollama using Ollama's native `hf.co/<owner>/<repo>:<quant>` reference.
+  - Optional Hugging Face access token stored securely via `safeStorage` for gated models.
+- **Built-in & Custom Cloud AI / Remote Inference Providers:**
+  - First-class API-key configuration for major cloud providers (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**) plus any custom **OpenAI-compatible** endpoint (vLLM, LM Studio, llama.cpp server, Together, Groq, etc.) and custom **OCI/Ollama-compatible registries**.
+  - API keys are encrypted at rest via Electron's `safeStorage` (Linux Secret Service / `libsecret`) and never written in plaintext to SQLite or JSON configs.
+  - **Unified Model Picker:** Models from all enabled providers (local Ollama, remote Ollama hosts, and configured cloud/OpenAI-compatible providers) are selectable **anywhere** in the app—both in the **Chat Playground** and in **Agent Harness Workspaces**—clearly badged by provider and local vs. cloud execution.
+
+#### B. Local Model Library, Existing-Ollama Auto-Discovery & Hardware Fit Estimator
+- **Zero-Import Discovery of Existing Ollama Installations:** If the user already has Ollama installed with existing models (standard Ollama library models, `hf.co/...` pulls, or custom `Modelfile` builds), Ollama Studio automatically detects and loads them immediately on startup via `GET /api/tags`, `POST /api/show`, and `GET /api/ps` with zero re-downloading or manual importing. If the local Ollama daemon is stopped, Ollama Studio detects the existing host installation / `OLLAMA_MODELS` path and offers a one-click prompt to start it.
+- **Installed Models (`GET /api/tags`):** Sortable/filterable table showing model name, provider origin, quantization, parameter size, disk size, capabilities, and last modified date.
+- **Model Inspector (`POST /api/show`):** View architecture, context length, license, chat template, system prompt, and default parameters. Actions: Copy/Rename, Delete, Launch in Chat, Assign to Harness.
+- **Active / Loaded Models (`GET /api/ps`):** Shows currently loaded models in memory, VRAM vs. RAM split, expiration (`keep_alive`) countdown, and one-click **Eject / Unload**.
+- **Download / Pull Queue:** Concurrent/queued pulls with streaming progress bars, layer digest status, download speed, and cancel support.
+- **VRAM / RAM Fit Estimator:** Detects local GPU VRAM (`nvidia-smi`, `rocm-smi`, `/sys/class/drm`) and system RAM (`os.totalmem()`) to display fit badges on every model variant:
+  - `Fits in VRAM` (green)
+  - `Partial GPU Offload` (yellow)
+  - `CPU Only` (orange)
+  - `Exceeds Memory` (red)
+
+---
+
+### 3.2 Chat Playground
+
+- **Multi-Session Management:** Persistent chat threads stored in SQLite, organized by recency, searchable, pin-able, and exportable (Markdown / JSON).
+- **Model & Host Switching:** Pick any installed Ollama model (or configured remote provider model) per session; compare or branch responses from any message turn.
+- **Inference Parameters Panel:**
+  - System prompt editor with reusable presets.
+  - Tunable Ollama options: `temperature`, `top_p`, `top_k`, `num_ctx`, `repeat_penalty`, `num_predict`, `seed`, `keep_alive`.
+  - Structured output (JSON mode / JSON schema) toggle.
+  - Collapsible **Thinking / Reasoning** blocks for reasoning models (`thinking` field / `<think>` tags).
+- **Multimodal & File Attachments:**
+  - Drag-and-drop image attachments for vision-capable models.
+  - Text, code, and document attachments injected as structured context with token usage preview.
+- **Rich Message Rendering & Telemetry:**
+  - GitHub-flavored Markdown, syntax-highlighted code blocks with copy buttons, LaTeX math rendering.
+  - Per-message stats: Time to First Token (TTFT), generation speed (`tok/s`), prompt/completion token counts, and a live context window usage bar.
+  - Message actions: edit & re-run, regenerate, branch conversation, copy raw Markdown.
+
+---
+
+### 3.3 Agent Harness Workspace (Bionic-Style, Harness-Agnostic)
+
+Inspired by LM Studio Bionic's project-centric agent workflows, but **completely open to any harness**.
+
+#### A. Project Workspaces
+- **Code Projects:** Bound to a local repository/directory. Shows git branch/status summary, quick file-tree sidebar, and per-project default harness + model binding.
+- **Work Projects:** Bound to a local folder for research, writing, data analysis, and general autonomous workflows.
+- Each project stores its preferred **Harness**, **Ollama Host + Model**, **Environment Overrides**, and **Session History**.
+
+#### B. Pluggable Harness Adapter System
+Harnesses are defined via a `HarnessAdapter` interface (built-in TypeScript adapters + user-editable JSON/YAML custom harness definitions):
+
+```ts
+export interface HarnessAdapter {
+  id: string;                          // e.g. "opencode", "hermes", "custom-aider"
+  name: string;
+  description: string;
+  modes: ('pty' | 'structured')[];     // Hybrid support
+  binary: string;                      // Host executable name or path
+  detectCommand: string[];             // e.g. ["opencode", "--version"]
+  buildLaunchSpec(ctx: HarnessLaunchContext): {
+    command: string;
+    args: string[];
+    env: Record<string, string>;       // Injects OLLAMA_HOST / OPENAI_BASE_URL / model
+    cwd: string;
+    protocol?: {
+      type: 'acp' | 'http-sse' | 'mcp';
+      endpoint?: string;
+    };
+  };
+}
+```
+
+- **Built-in Adapters (v1.0):**
+  1. **OpenCode** — Auto-configures the selected provider (local/remote Ollama via `/v1` or local proxy, or a configured Cloud AI provider) and model; supports embedded PTY mode and structured HTTP/ACP mode where available.
+  2. **Hermes** — Auto-configures the selected Ollama or Cloud AI backend and model for autonomous/persistent workflows; supports embedded PTY mode and status/log monitoring.
+  3. **Custom / Generic CLI Harness** — UI form & JSON editor allowing users to register *any* CLI harness (e.g., Aider, Claude Code, OpenClaw, Goose, Codex CLI) by specifying command, argument templates (`{{model}}`, `{{baseUrl}}`, `{{apiKey}}`, `{{projectDir}}`), and environment variables.
+- **Configuration Injection Modes (Dual Support):**
+  - **Ephemeral Injection (Default, Non-Destructive):** Ollama Studio passes provider URLs, model selection, and API keys strictly via child-process environment variables and CLI flags without modifying files in the user's repository.
+  - **Opt-In Project Config Sync:** For harnesses that support project-level config files (e.g., `opencode.json`), users can click an explicit **"Write to Project Config"** action (with a diff preview) to persist the current provider/model setup into the workspace.
+
+#### C. Hybrid Interaction Experience
+- **Embedded PTY View:** Full-fidelity `xterm.js` terminal backed by `node-pty` (and `flatpak-spawn --host` when sandboxed). Supports multiple harness tabs per project, terminal themes, resize handling, and quick "Switch Model & Restart" controls.
+- **Structured UI View (When Supported by Adapter):** For harnesses exposing structured protocols (ACP, HTTP/SSE APIs, or MCP), renders native chat turns, collapsible tool-call cards, file diff previews, and interactive approval controls alongside the workspace file tree.
+- **Harness Health & Setup Panel:** Auto-detects installed harnesses on the host, displays version info, and provides one-click copyable install instructions if a harness is missing.
+
+---
+
+### 3.4 Local Server, Host Manager & Traffic Inspector
+
+- **Ollama Host Profiles:**
+  - Default local profile (`http://127.0.0.1:11434`).
+  - Add unlimited remote Ollama hosts (LAN GPU servers, homelab boxes, SSH tunnels) with optional auth headers and live latency/health status.
+- **Local Daemon Management (Linux):**
+  - Detect whether local Ollama is running via `systemd` (`ollama.service`), standalone process, or stopped.
+  - Surface key Ollama runtime settings (`OLLAMA_HOST`, `OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`, `OLLAMA_MAX_LOADED_MODELS`) and provide start/stop/restart controls when managed by Ollama Studio.
+- **Optional Inspecting Local Proxy:**
+  - Lightweight local HTTP proxy (e.g., `127.0.0.1:11435`) forwarding both native Ollama (`/api/*`) and OpenAI-compatible (`/v1/*`) endpoints to the active Ollama host.
+  - **Live Traffic Inspector:** Real-time log of requests from Chat Playground, Agent Harnesses (OpenCode/Hermes), or external apps—showing method, endpoint, model, streaming tokens, tool calls, latency, and raw JSON request/response payloads.
+  - One-click option to route Harness Workspace traffic through the inspecting proxy for easy agent debugging.
+
+---
+
+## 4. System Architecture
+
+```mermaid
+flowchart LR
+  subgraph Renderer["Renderer Process (React + TypeScript)"]
+    UI_Discover["Discover & Library"]
+    UI_Chat["Chat Playground"]
+    UI_Harness["Agent Harnesses (PTY + Structured)"]
+    UI_Server["Server & Traffic Inspector"]
+  end
+
+  subgraph Preload["Preload (Typed contextBridge)"]
+    IPC["window.ollamaStudio API"]
+  end
+
+  subgraph Main["Main Process (Electron / Node.js)"]
+    OllamaClient["Ollama Host Client"]
+    Providers["Provider Registry (Ollama.com, HF, Custom)"]
+    HarnessMgr["Harness Manager (node-pty / flatpak-spawn)"]
+    Proxy["Inspecting HTTP Proxy (/api, /v1)"]
+    DB["SQLite Store"]
+    HW["GPU / RAM Detector"]
+  end
+
+  subgraph Host["Host System & Network"]
+    OllamaDaemon["Ollama Daemon (Local / Remote)"]
+    CLIs["Host Harnesses (OpenCode, Hermes, Custom)"]
+    RemoteAPIs["Ollama.com / Hugging Face / Custom APIs"]
+  end
+
+  Renderer <--> IPC <--> Main
+  OllamaClient <--> OllamaDaemon
+  Proxy <--> OllamaDaemon
+  Providers <--> RemoteAPIs
+  HarnessMgr <--> CLIs
+  CLIs -. "Optional Proxy" .-> Proxy
+```
+
+### Security Principles
+- `contextIsolation: true`, `nodeIntegration: false`, strict IPC channel allowlist.
+- Sensitive tokens (Hugging Face tokens, custom provider API keys) stored using Electron's `safeStorage` (backed by Secret Service / libsecret on Linux).
+- Clear user confirmation before spawning host commands or modifying harness configuration files.
+
+---
+
+## 5. Proposed Repository Layout
+
+```text
+ollama-studio/
+├── docs/
+│   ├── SPEC.md                 # This specification
+│   └── FLATPAK.md              # Flatpak build & sandbox notes
+├── packaging/
+│   └── flatpak/
+│       ├── io.github.jemraider21.OllamaStudio.yml
+│       ├── io.github.jemraider21.OllamaStudio.desktop
+│       └── io.github.jemraider21.OllamaStudio.metainfo.xml
+├── src/
+│   ├── main/                   # Electron main process
+│   │   ├── ollama/             # Ollama API client & host manager
+│   │   ├── providers/          # ModelProvider registry (ollama.com, huggingface, custom)
+│   │   ├── harnesses/          # HarnessAdapter registry, PTY & flatpak-spawn bridge
+│   │   ├── proxy/              # Local inspecting HTTP proxy
+│   │   ├── db/                 # SQLite schema & migrations
+│   │   └── hardware/           # Linux GPU/VRAM & RAM detection
+│   ├── preload/                # Typed IPC bridge
+│   ├── renderer/               # React + TypeScript UI
+│   │   ├── features/
+│   │   │   ├── discover/
+│   │   │   ├── library/
+│   │   │   ├── chat/
+│   │   │   ├── harnesses/
+│   │   │   └── server/
+│   │   └── components/
+│   └── shared/                 # Shared TypeScript types & IPC contracts
+├── package.json
+└── README.md
+```
+
+---
+
+## 6. Development Roadmap
+
+- **Phase 0 — Project Bootstrap & GitHub Setup**
+  - Initialize git repo, push to public GitHub repo (`ollama-studio`), scaffold Electron + React + TypeScript (`electron-vite`), configure linting/testing, and add initial Flatpak manifest skeleton.
+- **Phase 1 — Ollama Core, Library & Model Discovery**
+  - Host connection manager, local model library (`tags`, `show`, `ps`, unload/delete), VRAM/RAM fit estimator, pull queue, and built-in Ollama Library + Hugging Face GGUF providers + custom provider framework.
+- **Phase 2 — Chat Playground**
+  - SQLite persistence, multi-session UI, streaming markdown/thinking blocks, parameter controls, vision/file attachments, and tok/s telemetry.
+- **Phase 3 — Agent Harness Workspace (Hybrid)**
+  - Code & Work project workspaces, Harness Adapter registry, built-in OpenCode & Hermes adapters, custom CLI harness builder, embedded `xterm.js` + `node-pty` with Flatpak `flatpak-spawn --host` bridge.
+- **Phase 4 — Server Inspector, Structured Harness UI & Flatpak Release**
+  - Local inspecting HTTP proxy + live traffic UI, structured protocol view for capable harnesses (e.g., OpenCode HTTP/ACP), Flatpak build verification, and v1.0.0 release.
+- **Post-v1.0 (v1.1+)**
+  - Visual Modelfile Studio, live GPU utilization graphs, MCP server manager, and optional macOS/Windows builds.
+
+---
+
+## 7. Finalized Project Decisions
+
+| Topic | Decision |
+| :--- | :--- |
+| **License** | GNU General Public License v3.0 (`GPL-3.0`) |
+| **Flatpak App ID** | `io.github.jemraider21.OllamaStudio` |
+| **UI Aesthetic** | Dark, dense LM Studio–style layout (left icon rail, collapsible sidebars, bottom status bar) with dark/light theme toggle |
+| **Model Providers** | Ollama Library + Hugging Face GGUF built-in; extensible to custom OCI registries, OpenAI-compatible servers, and Cloud AI APIs (OpenAI, Anthropic, Google Gemini, OpenRouter) with `safeStorage`-encrypted keys |
+| **Unified Model Selection** | All configured local, remote Ollama, and Cloud AI models are selectable anywhere (Chat Playground & Agent Harnesses) |
+| **Harness Configuration** | Ephemeral env var / CLI flag injection by default, plus opt-in "Write to Project Config" with preview |
+
