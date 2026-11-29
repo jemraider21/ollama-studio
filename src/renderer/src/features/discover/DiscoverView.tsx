@@ -178,7 +178,9 @@ export function DiscoverView({ providers, installedModels }: DiscoverViewProps) 
         hostUrl: activeHostUrl,
         providerId: activeProvider?.id ?? 'ollama-library'
       });
-      setPullNotice(`Started pulling "${cleanRef}" — check Pull Queue in My Models.`);
+      setPullNotice(
+        `Started pulling "${cleanRef}" — track live progress in the Downloads menu in the top bar.`
+      );
     } catch (err) {
       setPullNotice(err instanceof Error ? err.message : 'Failed to start pull');
     }

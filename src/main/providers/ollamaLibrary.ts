@@ -25,6 +25,7 @@ function decodeHtmlEntities(input: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -48,37 +49,70 @@ export function parseSizeStringToBytes(raw: string): number | undefined {
   return Math.round(value * (multipliers[unit] ?? 1));
 }
 
+export function parseContextStringToTokens(raw: string): number | undefined {
+  const match = raw.trim().match(/^(\d+(?:\.\d+)?)\s*([KM])(?:\s*context(?:\s*window)?)?$/i);
+  if (!match) return undefined;
+  const value = Number.parseFloat(match[1]);
+  const unit = match[2].toUpperCase();
+  return Math.round(value * (unit === 'M' ? 1024 * 1024 : 1024));
+}
+
 export function parseOllamaSearchHtml(html: string): ModelSearchResult[] {
   const results: ModelSearchResult[] = [];
   const seen = new Set<string>();
 
-  // Match each model card anchor pointing to /library/<name>
-  const cardRegex = /<li[^>]*x-test-model[^>]*>([\s\S]*?)<\/li>/gi;
+  // Parse each <li> model card (works for both 2026 ollama.com markup and legacy x-test-model)
+  const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
   let match: RegExpExecArray | null;
 
-  while ((match = cardRegex.exec(html)) !== null) {
+  while ((match = liRegex.exec(html)) !== null) {
     const block = match[1];
-    const hrefMatch = block.match(/href="\/library\/([^"/?#]+)"/i);
+    const hrefMatch = block.match(/href="\/library\/([^"/?#:]+)"/i);
     if (!hrefMatch) continue;
+
     const name = decodeHtmlEntities(hrefMatch[1]);
     if (!name || seen.has(name)) continue;
     seen.add(name);
 
-    const summaryMatch = block.match(/<p[^>]*class="[^"]*max-w-lg[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
-      ?? block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    const summaryMatch = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     const summary = summaryMatch ? stripTags(summaryMatch[1]) : '';
 
+    // Extract known capability pills (tools, vision, thinking, embedding)
     const capabilities: ModelCapability[] = [];
-    const capMatches = block.matchAll(/x-test-capability[^>]*>([\s\S]*?)<\/span>/gi);
-    for (const capMatch of capMatches) {
-      const capText = stripTags(capMatch[1]).toLowerCase();
-      if (capText === 'tools' || capText === 'vision' || capText === 'thinking' || capText === 'embedding') {
-        if (!capabilities.includes(capText)) capabilities.push(capText);
+    const spanMatches = block.matchAll(/<span\b[^>]*>([\s\S]*?)<\/span>/gi);
+    for (const spanMatch of spanMatches) {
+      const text = stripTags(spanMatch[1]).toLowerCase();
+      if (
+        (text === 'tools' || text === 'vision' || text === 'thinking' || text === 'embedding') &&
+        !capabilities.includes(text)
+      ) {
+        capabilities.push(text);
       }
     }
 
-    const pullsMatch = block.match(/x-test-pull-count[^>]*>([\s\S]*?)<\/span>/i);
-    const updatedMatch = block.match(/x-test-updated[^>]*>([\s\S]*?)<\/span>/i);
+    // Pull/download count (2026 title="... downloads" or legacy x-test-pull-count)
+    let downloads: string | undefined;
+    const downloadTitleMatch = block.match(
+      /title="[^"]*downloads"[^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/i
+    );
+    const legacyPullsMatch = block.match(/x-test-pull-count[^>]*>([\s\S]*?)<\/span>/i);
+    if (downloadTitleMatch) {
+      const count = stripTags(downloadTitleMatch[1]);
+      if (count) downloads = `${count} pulls`;
+    } else if (legacyPullsMatch) {
+      const count = stripTags(legacyPullsMatch[1]);
+      if (count) downloads = count;
+    }
+
+    // Updated timestamp (2026 title="Updated ..." or legacy x-test-updated)
+    let updatedAt: string | undefined;
+    const updatedTitleMatch = block.match(/title="(Updated [^"]+)"/i);
+    const legacyUpdatedMatch = block.match(/x-test-updated[^>]*>([\s\S]*?)<\/span>/i);
+    if (updatedTitleMatch) {
+      updatedAt = decodeHtmlEntities(updatedTitleMatch[1]).replace(/^Updated\s+/i, '');
+    } else if (legacyUpdatedMatch) {
+      updatedAt = stripTags(legacyUpdatedMatch[1]);
+    }
 
     results.push({
       id: name,
@@ -86,13 +120,13 @@ export function parseOllamaSearchHtml(html: string): ModelSearchResult[] {
       name,
       summary,
       capabilities,
-      downloads: pullsMatch ? stripTags(pullsMatch[1]) : undefined,
-      updatedAt: updatedMatch ? stripTags(updatedMatch[1]) : undefined,
+      downloads,
+      updatedAt,
       url: `${OLLAMA_SITE}/library/${name}`
     });
   }
 
-  // Fallback parser if x-test-model attribute changes in markup
+  // Fallback parser if <li> markup changes significantly
   if (results.length === 0) {
     const linkRegex = /href="\/library\/([a-z0-9._-]+)"/gi;
     while ((match = linkRegex.exec(html)) !== null) {
@@ -113,42 +147,89 @@ export function parseOllamaSearchHtml(html: string): ModelSearchResult[] {
   return results;
 }
 
+function buildVariantFromSnippet(
+  modelName: string,
+  tag: string,
+  snippet: string
+): ModelVariant {
+  // Prefer structured desktop grid columns (<p class="col-span-2 ...">18GB</p><p ...>256K</p>)
+  const desktopSection = snippet.split(/class="hidden md:flex/i)[1] ?? snippet;
+  const colValues = Array.from(
+    desktopSection.matchAll(/<p\b[^>]*class="[^"]*col-span-2[^"]*"[^>]*>([\s\S]*?)<\/p>/gi)
+  ).map((m) => stripTags(m[1]));
+
+  let sizeBytes: number | undefined;
+  let contextLength: number | undefined;
+
+  if (colValues.length >= 1) {
+    sizeBytes = parseSizeStringToBytes(colValues[0]);
+  }
+  if (colValues.length >= 2) {
+    contextLength = parseContextStringToTokens(colValues[1]);
+  }
+
+  // Fallback to inline mobile/general text (e.g., "5.2GB • 40K context window")
+  if (sizeBytes === undefined) {
+    const sizeMatch = snippet.match(/\b(\d+(?:\.\d+)?\s*(?:KB|MB|GB|TB))\b/i);
+    if (sizeMatch) {
+      sizeBytes = parseSizeStringToBytes(sizeMatch[1]);
+    }
+  }
+  if (contextLength === undefined) {
+    const ctxMatch = snippet.match(/\b(\d+(?:\.\d+)?\s*[KM])\s*context(?:\s*window)?\b/i);
+    if (ctxMatch) {
+      contextLength = parseContextStringToTokens(ctxMatch[1]);
+    }
+  }
+
+  const paramMatch = tag.match(/(?:^|-)(\d+(?:\.\d+)?[bm])(?:-|$)/i);
+  const quantMatch = tag.match(
+    /(?:^|-)(q\d(?:_[a-z0-9]+)*|iq\d(?:_[a-z0-9]+)*|fp16|bf16|nvfp4|mxfp4|mxfp8)(?:-|$)/i
+  );
+
+  return {
+    id: tag,
+    label: tag,
+    parameterSize: paramMatch ? paramMatch[1].toUpperCase() : undefined,
+    quantization: quantMatch ? quantMatch[1].toUpperCase() : undefined,
+    sizeBytes,
+    contextLength,
+    pullRef: `${modelName}:${tag}`
+  };
+}
+
 export function parseOllamaTagsHtml(modelName: string, html: string): ModelVariant[] {
   const variants: ModelVariant[] = [];
   const seen = new Set<string>();
-
-  // Match anchors pointing to /library/<model>:<tag>
   const escapedName = modelName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const rowRegex = new RegExp(
-    `href="\\/library\\/${escapedName}:([^"]+)"[\\s\\S]{0,1200}?(?=href="\\/library\\/${escapedName}:|<\\/section>|$)`,
-    'gi'
-  );
+  const tagHrefRegex = new RegExp(`href="\\/library\\/${escapedName}:([^"]+)"`, 'i');
 
-  let match: RegExpExecArray | null;
-  while ((match = rowRegex.exec(html)) !== null) {
-    const tag = decodeHtmlEntities(match[1]);
+  // Primary strategy: split by ollama.com's tag table row container
+  const rowChunks = html.split(/<div\s+class="group px-4 py-3">/i).slice(1);
+  for (const chunk of rowChunks) {
+    const hrefMatch = chunk.match(tagHrefRegex);
+    if (!hrefMatch) continue;
+    const tag = decodeHtmlEntities(hrefMatch[1]);
     if (!tag || seen.has(tag)) continue;
     seen.add(tag);
+    variants.push(buildVariantFromSnippet(modelName, tag, chunk));
+  }
 
-    const snippet = match[0];
-    const sizeMatch = snippet.match(/(\d+(?:\.\d+)?\s*(?:KB|MB|GB|TB))/i);
-    const sizeBytes = sizeMatch ? parseSizeStringToBytes(sizeMatch[1]) : undefined;
+  // Secondary strategy: split directly on tag hrefs (no fragile length cap)
+  if (variants.length === 0) {
+    const globalHrefRegex = new RegExp(`href="\\/library\\/${escapedName}:([^"]+)"`, 'gi');
+    const matches = Array.from(html.matchAll(globalHrefRegex));
+    for (let i = 0; i < matches.length; i += 1) {
+      const current = matches[i];
+      const tag = decodeHtmlEntities(current[1]);
+      if (!tag || seen.has(tag)) continue;
+      seen.add(tag);
 
-    const contextMatch = snippet.match(/(\d+)\s*K\s*context/i);
-    const contextLength = contextMatch ? Number.parseInt(contextMatch[1], 10) * 1024 : undefined;
-
-    const paramMatch = tag.match(/(\d+(?:\.\d+)?[bm])/i);
-    const quantMatch = tag.match(/(q\d(?:_[a-z0-9]+)*|fp16|bf16)/i);
-
-    variants.push({
-      id: tag,
-      label: tag,
-      parameterSize: paramMatch ? paramMatch[1].toUpperCase() : undefined,
-      quantization: quantMatch ? quantMatch[1].toUpperCase() : undefined,
-      sizeBytes,
-      contextLength,
-      pullRef: `${modelName}:${tag}`
-    });
+      const start = current.index ?? 0;
+      const nextIndex = matches[i + 1]?.index ?? Math.min(html.length, start + 3000);
+      const snippet = html.slice(start, Math.min(nextIndex, start + 3000));
+      variants.push(buildVariantFromSnippet(modelName, tag, snippet));
+    }
   }
 
   if (variants.length === 0) {
@@ -212,12 +293,15 @@ export async function getOllamaLibraryVariants(
   if (cached && Date.now() < cached.expiresAt) {
     variants = cached.value;
   } else {
-    const response = await fetch(`${OLLAMA_SITE}/library/${encodeURIComponent(modelName)}/tags`, {
-      headers: {
-        'User-Agent': 'OllamaStudio/0.1 (+https://github.com/jemraider21/ollama-studio)'
-      },
-      signal: AbortSignal.timeout(8000)
-    });
+    const response = await fetch(
+      `${OLLAMA_SITE}/library/${encodeURIComponent(modelName)}/tags`,
+      {
+        headers: {
+          'User-Agent': 'OllamaStudio/0.1 (+https://github.com/jemraider21/ollama-studio)'
+        },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
 
     if (!response.ok) {
       throw new Error(`Failed to fetch tags for "${modelName}": HTTP ${response.status}`);

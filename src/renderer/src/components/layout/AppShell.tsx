@@ -19,6 +19,7 @@ import type { InferenceModel } from '@shared/types/providers';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { PullQueuePopover } from './PullQueuePopover';
 import { UnifiedModelPicker } from './UnifiedModelPicker';
 
 interface NavItem {
@@ -186,6 +187,7 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2">
+              <PullQueuePopover pullJobs={pullJobs} />
               <UnifiedModelPicker
                 models={allModels}
                 isLoading={isLoadingModels}
