@@ -69,6 +69,7 @@ export interface OllamaModelShowInfo {
   details: OllamaModelDetails;
   capabilities: string[];
   contextLength: number | null;
+  tunedNumCtx?: number | null;
   parameterCount: number | null;
   architecture: string | null;
 }

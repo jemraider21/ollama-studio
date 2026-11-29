@@ -52,6 +52,7 @@ import {
   loadOllamaModelWithTuning,
   normalizeHostUrl,
   pingOllamaHost,
+  resolveEffectiveOllamaContextLength,
   showOllamaModel,
   unloadOllamaModel
 } from '../ollama/client';
@@ -100,7 +101,9 @@ export function registerIpcHandlers(): void {
     }
   });
 
-  const buildLaunchContext = (input: LaunchHarnessPtyInput): HarnessLaunchContext => {
+  const buildLaunchContext = async (
+    input: LaunchHarnessPtyInput
+  ): Promise<HarnessLaunchContext> => {
     const project = projectStore.getProject(input.projectId);
     if (!project) {
       throw new Error(`Project "${input.projectId}" not found`);
@@ -120,6 +123,21 @@ export function registerIpcHandlers(): void {
         ? normalizeHostUrl(proxyStatus.listenUrl)
         : directOllamaUrl;
 
+      const resolvedNumCtx = input.modelId
+        ? await resolveEffectiveOllamaContextLength(
+            input.modelId,
+            directOllamaUrl,
+            host?.headers
+          )
+        : null;
+
+      const effectiveTuning = resolvedNumCtx
+        ? {
+            ...(project.modelTuning ?? { keepAlive: '15m' }),
+            numCtx: resolvedNumCtx
+          }
+        : project.modelTuning;
+
       return {
         projectId: project.id,
         projectDir: project.rootPath,
@@ -133,7 +151,7 @@ export function registerIpcHandlers(): void {
         ollamaUrl: effectiveOllamaUrl,
         modelId: input.modelId,
         apiKey: null,
-        modelTuning: project.modelTuning,
+        modelTuning: effectiveTuning,
         extraEnv: project.extraEnv,
         configMode: project.configMode
       };
@@ -435,23 +453,26 @@ export function registerIpcHandlers(): void {
     harnessRegistry.detectHealth(harnessIds)
   );
 
-  ipcMain.handle('harnesses:previewLaunch', (_event, input: LaunchHarnessPtyInput) => {
-    const ctx = buildLaunchContext(input);
-    return harnessRegistry.buildPreview(input.harnessId, ctx);
-  });
+  ipcMain.handle(
+    'harnesses:previewLaunch',
+    async (_event, input: LaunchHarnessPtyInput) => {
+      const ctx = await buildLaunchContext(input);
+      return harnessRegistry.buildPreview(input.harnessId, ctx);
+    }
+  );
 
   ipcMain.handle(
     'harnesses:previewConfigSync',
-    (_event, input: LaunchHarnessPtyInput) => {
-      const ctx = buildLaunchContext(input);
+    async (_event, input: LaunchHarnessPtyInput) => {
+      const ctx = await buildLaunchContext(input);
       return harnessRegistry.previewProjectConfigSync(input.harnessId, ctx);
     }
   );
 
   ipcMain.handle(
     'harnesses:applyConfigSync',
-    (_event, input: LaunchHarnessPtyInput) => {
-      const ctx = buildLaunchContext(input);
+    async (_event, input: LaunchHarnessPtyInput) => {
+      const ctx = await buildLaunchContext(input);
       return harnessRegistry.applyProjectConfigSync(input.harnessId, ctx);
     }
   );
@@ -461,7 +482,7 @@ export function registerIpcHandlers(): void {
     if (!harness) {
       throw new Error(`Unknown harness "${input.harnessId}"`);
     }
-    const ctx = buildLaunchContext(input);
+    const ctx = await buildLaunchContext(input);
     const spec = buildHarnessLaunchSpec(harness, ctx);
     const resolvedBinary = await resolveHostBinaryPath(spec.command);
     if (resolvedBinary) {

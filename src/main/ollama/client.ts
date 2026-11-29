@@ -34,6 +34,14 @@ export function inferModelSource(
   return 'ollama-library';
 }
 
+export function parseNumCtxFromParameters(parameters?: string): number | null {
+  if (!parameters) return null;
+  const match = parameters.match(/^\s*num_ctx\s+(\d+)/im);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function parseShowModelResponse(
   modelName: string,
   payload: Record<string, unknown>
@@ -58,16 +66,20 @@ export function parseShowModelResponse(
     }
   }
 
+  const parametersStr =
+    typeof payload.parameters === 'string' ? payload.parameters : undefined;
+
   return {
     name: modelName,
     license: typeof payload.license === 'string' ? payload.license : undefined,
     modelfile: typeof payload.modelfile === 'string' ? payload.modelfile : undefined,
-    parameters: typeof payload.parameters === 'string' ? payload.parameters : undefined,
+    parameters: parametersStr,
     template: typeof payload.template === 'string' ? payload.template : undefined,
     system: typeof payload.system === 'string' ? payload.system : undefined,
     details,
     capabilities,
     contextLength,
+    tunedNumCtx: parseNumCtxFromParameters(parametersStr),
     parameterCount,
     architecture
   };
@@ -194,6 +206,43 @@ export async function listRunningOllamaModels(
 
   const data = (await response.json()) as { models?: RunningOllamaModel[] };
   return data.models ?? [];
+}
+
+/**
+ * Resolves the effective context length for an Ollama model by checking:
+ * 1) Active loaded runner in /api/ps (context_length)
+ * 2) Baked-in PARAMETER num_ctx in /api/show
+ */
+export async function resolveEffectiveOllamaContextLength(
+  modelName: string,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<number | null> {
+  const cleanName = modelName.trim();
+  if (!cleanName) return null;
+
+  try {
+    const running = await listRunningOllamaModels(hostUrl, headers);
+    const match = running.find(
+      (item) => item.name === cleanName || item.model === cleanName
+    );
+    if (match?.context_length && match.context_length > 0) {
+      return match.context_length;
+    }
+  } catch {
+    // Ignore and fall back to /api/show
+  }
+
+  try {
+    const info = await showOllamaModel(cleanName, hostUrl, headers);
+    if (info.tunedNumCtx && info.tunedNumCtx > 0) {
+      return info.tunedNumCtx;
+    }
+  } catch {
+    // Ignore if host offline or model unavailable
+  }
+
+  return null;
 }
 
 export async function unloadOllamaModel(

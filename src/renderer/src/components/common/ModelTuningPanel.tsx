@@ -69,6 +69,17 @@ export function ModelTuningPanel({
   );
 
   useEffect(() => {
+    setAliasTouched(false);
+    setFeedback(null);
+  }, [modelName]);
+
+  useEffect(() => {
+    if (initialTuning?.numCtx && initialTuning.numCtx > 0) {
+      setNumCtx(initialTuning.numCtx);
+    }
+  }, [initialTuning?.numCtx, modelName]);
+
+  useEffect(() => {
     if (!aliasTouched) {
       setAliasName(suggestTunedModelName(modelName, numCtx));
     }
@@ -100,7 +111,7 @@ export function ModelTuningPanel({
       onReloaded?.();
       setFeedback({
         kind: 'ok',
-        text: `Reloaded "${modelName}" with ${tuning.numCtx.toLocaleString()} context window.`
+        text: `Reloaded "${modelName}" at ${tuning.numCtx.toLocaleString()} ctx. Note: OpenAI-compat harnesses (OpenCode /v1) will reset temporary reloads unless you save a tuned variant below or set OLLAMA_CONTEXT_LENGTH.`
       });
     } catch (err) {
       setFeedback({
@@ -187,10 +198,10 @@ export function ModelTuningPanel({
           min={0}
           max={CTX_PRESETS.length - 1}
           step={1}
-          value={Math.max(
-            0,
-            CTX_PRESETS.findIndex((preset) => preset >= numCtx)
-          )}
+          value={(() => {
+            const idx = CTX_PRESETS.findIndex((preset) => preset >= numCtx);
+            return idx === -1 ? CTX_PRESETS.length - 1 : idx;
+          })()}
           onChange={(e) => {
             const preset = CTX_PRESETS[Number(e.target.value)] ?? 32768;
             setNumCtx(preset);
@@ -277,29 +288,16 @@ export function ModelTuningPanel({
         </label>
       </div>
 
-      {/* Action 1: Instant Reload in Memory */}
-      <button
-        type="button"
-        disabled={busyAction !== null}
-        onClick={() => void handleApplyReload()}
-        className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-      >
-        {busyAction === 'reload' ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <Zap className="h-3.5 w-3.5" />
-        )}
-        {busyAction === 'reload' ? 'Reloading in Ollama...' : 'Apply & Reload in Memory'}
-      </button>
-
-      {/* Action 2: Save Permanent Zero-Copy Alias (crucial for OpenCode / OpenAI-compat harnesses!) */}
-      <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
-        <div className="text-[10px] leading-snug text-[var(--text-muted)]">
-          <strong className="text-[var(--text-secondary)]">
-            Persist for OpenCode / external harnesses (0 extra disk space):
+      {/* Action 1 (Recommended): Save Permanent Zero-Copy Tuned Variant & Load */}
+      <div className="space-y-2 rounded-md border border-[var(--accent)]/30 bg-[var(--accent-soft)]/40 p-2.5">
+        <div className="text-[10px] leading-snug text-[var(--text-secondary)]">
+          <strong className="text-[var(--text-primary)]">
+            Recommended for OpenCode &amp; Agent Harnesses (0 extra disk space):
           </strong>{' '}
-          Saves a lightweight Ollama model alias with this context length baked in as its
-          default.
+          Ollama resets temporary reloads back to <code className="font-mono">4K</code> on{' '}
+          <code className="font-mono">/v1/chat/completions</code> requests. Save a zero-copy
+          tuned variant so <code className="font-mono">num_ctx</code> is baked in
+          permanently, then pick it from <strong>Loaded on Server</strong> in the top bar.
         </div>
         <div className="flex gap-1.5">
           <input
@@ -316,17 +314,34 @@ export function ModelTuningPanel({
             type="button"
             disabled={busyAction !== null || !aliasName.trim()}
             onClick={() => void handleSaveAlias()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-40"
           >
             {busyAction === 'alias' ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Save className="h-3 w-3" />
+              <Save className="h-3.5 w-3.5" />
             )}
-            Save Alias
+            {busyAction === 'alias' ? 'Saving & Loading...' : 'Save Tuned Variant & Load'}
           </button>
         </div>
       </div>
+
+      {/* Action 2: Temporary In-Memory Reload */}
+      <button
+        type="button"
+        disabled={busyAction !== null}
+        onClick={() => void handleApplyReload()}
+        className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-50"
+      >
+        {busyAction === 'reload' ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+        )}
+        {busyAction === 'reload'
+          ? 'Reloading in Ollama...'
+          : 'Reload in Memory Only (Temporary)'}
+      </button>
 
       {feedback && (
         <div

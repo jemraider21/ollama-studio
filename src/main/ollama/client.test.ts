@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { inferModelSource, normalizeHostUrl, parseShowModelResponse } from './client';
+import {
+  inferModelSource,
+  normalizeHostUrl,
+  parseNumCtxFromParameters,
+  parseShowModelResponse
+} from './client';
 
 describe('ollama client helpers', () => {
   it('normalizes host URLs and strips trailing slashes', () => {
@@ -36,6 +41,19 @@ describe('ollama client helpers', () => {
     expect(info.architecture).toBe('qwen2');
     expect(info.parameterCount).toBe(7615616512);
     expect(info.contextLength).toBe(32768);
+    expect(info.tunedNumCtx).toBeNull();
     expect(info.capabilities).toEqual(['completion', 'tools']);
+  });
+
+  it('extracts baked-in num_ctx from /api/show parameters text', () => {
+    expect(parseNumCtxFromParameters('temperature 0.7\nnum_ctx    65536\n')).toBe(65536);
+    expect(parseNumCtxFromParameters('temperature 0.7')).toBeNull();
+
+    const info = parseShowModelResponse('gemma-4-64k:latest', {
+      parameters: 'num_ctx 65536\ntemperature 0.6',
+      model_info: { 'gemma4.context_length': 131072 }
+    });
+    expect(info.contextLength).toBe(131072);
+    expect(info.tunedNumCtx).toBe(65536);
   });
 });

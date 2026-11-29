@@ -474,19 +474,25 @@ function StudioRoot() {
   const runningModels = runningQuery.data ?? [];
   const hosts = hostsQuery.data ?? [];
   const providers = providersQuery.data ?? [];
+  const activeHostName =
+    hosts.find((h) => h.id === activeHostId)?.name ?? 'Local Ollama';
 
   return (
     <AppShell
       runtimeInfo={runtimeQuery.data}
       hardwareInfo={hardwareQuery.data}
       pingResult={pingQuery.data}
+      activeHostName={activeHostName}
       runningModels={runningModels}
       allModels={allModelsQuery.data ?? []}
-      isLoadingModels={allModelsQuery.isFetching}
+      isLoadingModels={allModelsQuery.isFetching || runningQuery.isFetching}
       isPinging={pingQuery.isFetching}
       pullJobs={pullJobs}
       onRefreshPing={refreshLibrary}
-      onRefreshModels={() => void allModelsQuery.refetch()}
+      onRefreshModels={() => {
+        void allModelsQuery.refetch();
+        void runningQuery.refetch();
+      }}
       leftSidebarContent={
         <LeftSidebarContent
           activeTab={activeTab}

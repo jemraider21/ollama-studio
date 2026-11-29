@@ -34,13 +34,28 @@ describe('HarnessRegistry & adapters', () => {
 
   it('builds ephemeral launch specs for OpenCode, Hermes, and Aider with Ollama', () => {
     const opencode = BUILTIN_HARNESSES.find((h) => h.id === 'opencode')!;
-    const spec = buildHarnessLaunchSpec(opencode, BASE_CTX);
+    const spec = buildHarnessLaunchSpec(opencode, {
+      ...BASE_CTX,
+      modelTuning: { numCtx: 65536, keepAlive: '15m' }
+    });
     expect(spec.command).toBe('opencode');
+    expect(spec.args).toEqual(['--model', 'ollama/qwen2.5-coder:14b']);
     expect(spec.cwd).toBe('/home/alice/repo');
     expect(spec.env.OLLAMA_HOST).toBe('http://127.0.0.1:11434');
     expect(spec.env.OPENAI_BASE_URL).toBe('http://127.0.0.1:11434/v1');
     expect(spec.env.OPENAI_API_KEY).toBe('ollama');
     expect(spec.env.OPENCODE_MODEL).toBe('qwen2.5-coder:14b');
+    expect(spec.env.OLLAMA_CONTEXT_LENGTH).toBe('65536');
+    const inlineCfg = JSON.parse(spec.env.OPENCODE_CONFIG_CONTENT) as {
+      model: string;
+      provider: {
+        ollama: {
+          models: Record<string, { limit: { context: number; output: number } }>;
+        };
+      };
+    };
+    expect(inlineCfg.model).toBe('ollama/qwen2.5-coder:14b');
+    expect(inlineCfg.provider.ollama.models['qwen2.5-coder:14b'].limit.context).toBe(65536);
 
     const aider = BUILTIN_HARNESSES.find((h) => h.id === 'aider')!;
     const aiderSpec = buildHarnessLaunchSpec(aider, BASE_CTX);

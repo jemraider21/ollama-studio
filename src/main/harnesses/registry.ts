@@ -265,6 +265,16 @@ export function buildHarnessLaunchSpec(
     env.OLLAMA_NUM_CTX = ctxStr;
   }
 
+  // OpenCode reads OPENCODE_CONFIG_CONTENT and --model <provider>/<model> ephemerally
+  // so it always targets the active/loaded model with its real context limit.
+  if (harness.id === 'opencode' && ctx.modelId.trim()) {
+    const providerKey = ctx.providerType === 'ollama-host' ? 'ollama' : ctx.providerId;
+    if (args.length === 0) {
+      args.push('--model', `${providerKey}/${ctx.modelId}`);
+    }
+    env.OPENCODE_CONFIG_CONTENT = JSON.stringify(buildOpenCodeConfigObject(ctx, null));
+  }
+
   if (ctx.providerType === 'anthropic' && ctx.apiKey) {
     env.ANTHROPIC_API_KEY = ctx.apiKey;
   } else if (ctx.providerType === 'google-gemini' && ctx.apiKey) {
@@ -298,10 +308,10 @@ export function maskLaunchEnv(env: Record<string, string>): Record<string, strin
   return masked;
 }
 
-export function buildOpenCodeConfigContent(
+export function buildOpenCodeConfigObject(
   ctx: HarnessLaunchContext,
   existingRaw: string | null
-): string {
+): Record<string, unknown> {
   let baseObj: Record<string, unknown> = {
     $schema: 'https://opencode.ai/config.json'
   };
@@ -320,22 +330,29 @@ export function buildOpenCodeConfigContent(
   const providerKey = isOllama ? 'ollama' : ctx.providerId;
   const existingProviders =
     (baseObj.provider as Record<string, unknown> | undefined) ?? {};
+  const existingProviderEntry =
+    (existingProviders[providerKey] as Record<string, unknown> | undefined) ?? {};
+  const existingProviderModels =
+    (existingProviderEntry.models as Record<string, unknown> | undefined) ?? {};
 
   const contextLimit = ctx.modelTuning?.numCtx ?? 32768;
   const outputLimit = Math.min(16384, Math.max(4096, Math.round(contextLimit / 4)));
 
-  const nextObj: Record<string, unknown> = {
+  return {
     ...baseObj,
     model: `${providerKey}/${ctx.modelId}`,
     provider: {
       ...existingProviders,
       [providerKey]: {
+        ...existingProviderEntry,
         npm: '@ai-sdk/openai-compatible',
         name: ctx.providerName,
         options: {
+          ...((existingProviderEntry.options as Record<string, unknown> | undefined) ?? {}),
           baseURL: ctx.baseUrl
         },
         models: {
+          ...existingProviderModels,
           [ctx.modelId]: {
             name: ctx.modelId,
             limit: {
@@ -347,8 +364,13 @@ export function buildOpenCodeConfigContent(
       }
     }
   };
+}
 
-  return `${JSON.stringify(nextObj, null, 2)}\n`;
+export function buildOpenCodeConfigContent(
+  ctx: HarnessLaunchContext,
+  existingRaw: string | null
+): string {
+  return `${JSON.stringify(buildOpenCodeConfigObject(ctx, null === existingRaw ? null : existingRaw), null, 2)}\n`;
 }
 
 export class HarnessRegistry {

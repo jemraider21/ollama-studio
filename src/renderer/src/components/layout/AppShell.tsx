@@ -40,6 +40,7 @@ interface AppShellProps {
   runtimeInfo?: AppRuntimeInfo;
   hardwareInfo?: HardwareInfo;
   pingResult?: OllamaPingResult;
+  activeHostName: string;
   runningModels: RunningOllamaModel[];
   allModels: InferenceModel[];
   isLoadingModels: boolean;
@@ -56,6 +57,7 @@ export function AppShell({
   runtimeInfo,
   hardwareInfo,
   pingResult,
+  activeHostName,
   runningModels,
   allModels,
   isLoadingModels,
@@ -212,6 +214,8 @@ export function AppShell({
               <PullQueuePopover pullJobs={pullJobs} />
               <UnifiedModelPicker
                 models={allModels}
+                runningModels={runningModels}
+                activeHostName={activeHostName}
                 isLoading={isLoadingModels}
                 onRefresh={onRefreshModels}
               />

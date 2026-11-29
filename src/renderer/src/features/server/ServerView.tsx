@@ -291,6 +291,45 @@ export function ServerView({
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
+                        {(() => {
+                          const isSelected =
+                            selectedModel?.providerId === `ollama-host:${activeHostId}` &&
+                            selectedModel?.id === item.name;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedModel({
+                                  id: item.name,
+                                  providerId: `ollama-host:${activeHostId}`,
+                                  providerName: 'Local Ollama',
+                                  providerType: 'ollama-host',
+                                  displayName: item.name,
+                                  isLocal: true,
+                                  capabilities: [],
+                                  sizeBytes: item.size,
+                                  contextLength: item.context_length,
+                                  hostId: activeHostId
+                                })
+                              }
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                                isSelected
+                                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-emerald-500/40 hover:text-emerald-400'
+                              )}
+                            >
+                              {isSelected ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5" />
+                                  Active Model
+                                </>
+                              ) : (
+                                'Use Model'
+                              )}
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() =>
@@ -346,7 +385,7 @@ export function ServerView({
                           setSelectedModel({
                             id: newModelName,
                             providerId: `ollama-host:${activeHostId}`,
-                            providerName: 'Active Ollama',
+                            providerName: 'Local Ollama',
                             providerType: 'ollama-host',
                             displayName: newModelName,
                             isLocal: true,
@@ -393,6 +432,12 @@ export function ServerView({
                   key={preloadModelName}
                   modelName={preloadModelName}
                   hostUrl={activeHostUrl}
+                  initialTuning={{
+                    numCtx:
+                      runningModels.find((r) => r.name === preloadModelName)?.context_length ??
+                      32768,
+                    keepAlive: '15m'
+                  }}
                   onReloaded={onRefreshModels}
                   onAliasCreated={(newModelName) => {
                     onRefreshModels();
@@ -400,7 +445,7 @@ export function ServerView({
                     setSelectedModel({
                       id: newModelName,
                       providerId: `ollama-host:${activeHostId}`,
-                      providerName: 'Active Ollama',
+                      providerName: 'Local Ollama',
                       providerType: 'ollama-host',
                       displayName: newModelName,
                       isLocal: true,

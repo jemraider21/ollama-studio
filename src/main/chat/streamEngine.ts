@@ -1,15 +1,20 @@
 import { randomUUID } from 'crypto';
-import type {
-  ChatAttachment,
-  ChatInferenceParams,
-  ChatMessage,
-  ChatMessageMetrics,
-  ChatStreamEvent,
-  SendChatMessageInput
+import {
+  DEFAULT_CHAT_PARAMS,
+  type ChatAttachment,
+  type ChatInferenceParams,
+  type ChatMessage,
+  type ChatMessageMetrics,
+  type ChatStreamEvent,
+  type SendChatMessageInput
 } from '@shared/types/chat';
 import type { ProviderConfig } from '@shared/types/providers';
 import { deriveSessionTitle, type ChatStore } from '../db/chatStore';
-import { DEFAULT_OLLAMA_HOST, normalizeHostUrl } from '../ollama/client';
+import {
+  DEFAULT_OLLAMA_HOST,
+  normalizeHostUrl,
+  resolveEffectiveOllamaContextLength
+} from '../ollama/client';
 import type { ConfigStore } from '../storage/configStore';
 import { ThinkTagSplitter } from './thinkingParser';
 
@@ -611,12 +616,23 @@ export class ChatStreamManager {
         const hostId = input.hostId ?? input.providerId.slice('ollama-host:'.length);
         const host = this.configStore.listHosts().find((h) => h.id === hostId);
         const hostUrl = host?.url ?? DEFAULT_OLLAMA_HOST;
+        let effectiveParams = refreshedSession.params;
+        if (effectiveParams.numCtx === DEFAULT_CHAT_PARAMS.numCtx) {
+          const serverCtx = await resolveEffectiveOllamaContextLength(
+            input.modelId,
+            hostUrl,
+            host?.headers
+          );
+          if (serverCtx && serverCtx > effectiveParams.numCtx) {
+            effectiveParams = { ...effectiveParams, numCtx: serverCtx };
+          }
+        }
         await streamOllamaChat(
           hostUrl,
           host?.headers,
           input.modelId,
           turns,
-          refreshedSession.params,
+          effectiveParams,
           controller.signal,
           callbacks
         );
