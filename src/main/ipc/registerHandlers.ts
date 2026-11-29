@@ -1,7 +1,15 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import type {
+  ChatStreamEvent,
+  CreateChatSessionInput,
+  SendChatMessageInput,
+  UpdateChatSessionInput
+} from '@shared/types/chat';
 import type { AppRuntimeInfo } from '@shared/types/ipc';
 import type { OllamaHostProfile, PullJob } from '@shared/types/ollama';
 import type { ModelSearchQuery, SaveProviderInput } from '@shared/types/providers';
+import { ChatStreamManager } from '../chat/streamEngine';
+import { ChatStore } from '../db/chatStore';
 import {
   FLATPAK_APP_ID,
   getFlatpakId,
@@ -38,6 +46,8 @@ export function registerIpcHandlers(): void {
   const configStore = new ConfigStore(secretStore);
   const providerRegistry = new ProviderRegistry(configStore);
   const pullQueue = new PullQueueManager();
+  const chatStore = new ChatStore();
+  const chatStreamManager = new ChatStreamManager(chatStore, configStore);
 
   const findHostHeaders = (hostUrl?: string): Record<string, string> | undefined => {
     if (!hostUrl) return undefined;
@@ -50,6 +60,15 @@ export function registerIpcHandlers(): void {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send('ollama:pullJobsUpdated', jobs);
+      }
+    }
+  });
+
+  // Broadcast live chat stream deltas/events to all renderer windows
+  chatStreamManager.subscribe((event: ChatStreamEvent) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('chat:streamEvent', event);
       }
     }
   });
@@ -195,4 +214,47 @@ export function registerIpcHandlers(): void {
       return providerRegistry.listAllInferenceModels(hardware, activeHostId);
     }
   );
+
+  // Phase 2: Chat Playground
+  ipcMain.handle('chat:listSessions', (_event, search?: string) =>
+    chatStore.listSessions(search)
+  );
+
+  ipcMain.handle('chat:createSession', (_event, input?: CreateChatSessionInput) =>
+    chatStore.createSession(input)
+  );
+
+  ipcMain.handle('chat:getSession', (_event, sessionId: string) =>
+    chatStore.getSession(sessionId)
+  );
+
+  ipcMain.handle(
+    'chat:updateSession',
+    (_event, sessionId: string, patch: UpdateChatSessionInput) =>
+      chatStore.updateSession(sessionId, patch)
+  );
+
+  ipcMain.handle('chat:deleteSession', (_event, sessionId: string) =>
+    chatStore.deleteSession(sessionId)
+  );
+
+  ipcMain.handle(
+    'chat:branchSession',
+    (_event, sessionId: string, upToMessageId: string) =>
+      chatStore.branchSession(sessionId, upToMessageId)
+  );
+
+  ipcMain.handle(
+    'chat:exportSession',
+    (_event, sessionId: string, format: 'markdown' | 'json') =>
+      chatStore.exportSession(sessionId, format)
+  );
+
+  ipcMain.handle('chat:sendMessage', (_event, input: SendChatMessageInput) =>
+    chatStreamManager.sendMessage(input)
+  );
+
+  ipcMain.handle('chat:stopStream', (_event, streamId: string) => {
+    chatStreamManager.stopStream(streamId);
+  });
 }

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { ChatStreamEvent } from '@shared/types/chat';
 import type { OllamaStudioApi } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 
@@ -51,7 +52,29 @@ const api: OllamaStudioApi = {
     ipcRenderer.invoke('providers:getVariants', providerId, modelId),
 
   listAllInferenceModels: (activeHostId) =>
-    ipcRenderer.invoke('models:listAllInference', activeHostId)
+    ipcRenderer.invoke('models:listAllInference', activeHostId),
+
+  listChatSessions: (search) => ipcRenderer.invoke('chat:listSessions', search),
+  createChatSession: (input) => ipcRenderer.invoke('chat:createSession', input),
+  getChatSession: (sessionId) => ipcRenderer.invoke('chat:getSession', sessionId),
+  updateChatSession: (sessionId, patch) =>
+    ipcRenderer.invoke('chat:updateSession', sessionId, patch),
+  deleteChatSession: (sessionId) => ipcRenderer.invoke('chat:deleteSession', sessionId),
+  branchChatSession: (sessionId, upToMessageId) =>
+    ipcRenderer.invoke('chat:branchSession', sessionId, upToMessageId),
+  exportChatSession: (sessionId, format) =>
+    ipcRenderer.invoke('chat:exportSession', sessionId, format),
+  sendChatMessage: (input) => ipcRenderer.invoke('chat:sendMessage', input),
+  stopChatStream: (streamId) => ipcRenderer.invoke('chat:stopStream', streamId),
+  onChatStreamEvent: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: ChatStreamEvent) => {
+      callback(event);
+    };
+    ipcRenderer.on('chat:streamEvent', handler);
+    return () => {
+      ipcRenderer.removeListener('chat:streamEvent', handler);
+    };
+  }
 };
 
 contextBridge.exposeInMainWorld('ollamaStudio', api);

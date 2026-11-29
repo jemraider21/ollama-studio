@@ -1,4 +1,12 @@
 import type {
+  ChatSession,
+  ChatSessionSummary,
+  ChatStreamEvent,
+  CreateChatSessionInput,
+  SendChatMessageInput,
+  UpdateChatSessionInput
+} from './chat';
+import type {
   HardwareInfo,
   InstalledOllamaModel,
   LocalOllamaStatus,
@@ -98,4 +106,27 @@ export interface OllamaStudioApi {
 
   // Unified inference model picker (Local Ollama + Remote Ollama + Cloud AI)
   listAllInferenceModels: (activeHostId?: string) => Promise<InferenceModel[]>;
+
+  // Phase 2: Chat Playground (SQLite persistence + unified local/cloud streaming)
+  listChatSessions: (search?: string) => Promise<ChatSessionSummary[]>;
+  createChatSession: (input?: CreateChatSessionInput) => Promise<ChatSession>;
+  getChatSession: (sessionId: string) => Promise<ChatSession | null>;
+  updateChatSession: (
+    sessionId: string,
+    patch: UpdateChatSessionInput
+  ) => Promise<ChatSessionSummary>;
+  deleteChatSession: (sessionId: string) => Promise<void>;
+  branchChatSession: (
+    sessionId: string,
+    upToMessageId: string
+  ) => Promise<ChatSession>;
+  exportChatSession: (
+    sessionId: string,
+    format: 'markdown' | 'json'
+  ) => Promise<string>;
+  sendChatMessage: (
+    input: SendChatMessageInput
+  ) => Promise<{ streamId: string; userMessageId: string; assistantMessageId: string }>;
+  stopChatStream: (streamId: string) => Promise<void>;
+  onChatStreamEvent: (callback: (event: ChatStreamEvent) => void) => () => void;
 }

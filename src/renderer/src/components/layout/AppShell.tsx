@@ -205,7 +205,14 @@ export function AppShell({
           </header>
 
           {/* Main Content Area */}
-          <main className="min-h-0 flex-1 overflow-y-auto p-5">{mainContent}</main>
+          <main
+            className={cn(
+              'min-h-0 flex-1',
+              activeTab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto p-5'
+            )}
+          >
+            {mainContent}
+          </main>
         </div>
 
         {/* Collapsible Right Inspector */}

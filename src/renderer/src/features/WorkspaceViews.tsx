@@ -1,3 +1,9 @@
+import type {
+  ChatAttachment,
+  ChatInferenceParams,
+  ChatSession,
+  ChatSessionSummary
+} from '@shared/types/chat';
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
 import type {
   HardwareInfo,
@@ -11,6 +17,9 @@ import type { ProviderConfig } from '@shared/types/providers';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { ChatParametersInspector } from './chat/ChatParametersInspector';
+import { ChatSidebar } from './chat/ChatSidebar';
+import { ChatView } from './chat/ChatView';
 import { DiscoverView } from './discover/DiscoverView';
 import { LibraryInspector } from './library/LibraryInspector';
 import { LibraryView } from './library/LibraryView';
@@ -23,6 +32,12 @@ interface LeftSidebarProps {
   installedCount: number;
   runningCount: number;
   pullCount: number;
+  chatSessions: ChatSessionSummary[];
+  chatSearch: string;
+  onChatSearchChange: (value: string) => void;
+  onNewChat: () => void;
+  onTogglePinChat: (session: ChatSessionSummary) => void;
+  onDeleteChat: (sessionId: string) => void;
 }
 
 export function LeftSidebarContent({
@@ -31,7 +46,13 @@ export function LeftSidebarContent({
   providers,
   installedCount,
   runningCount,
-  pullCount
+  pullCount,
+  chatSessions,
+  chatSearch,
+  onChatSearchChange,
+  onNewChat,
+  onTogglePinChat,
+  onDeleteChat
 }: LeftSidebarProps) {
   const {
     librarySubTab,
@@ -44,6 +65,19 @@ export function LeftSidebarContent({
     setActiveHost,
     setActiveTab
   } = useAppStore();
+
+  if (activeTab === 'chat') {
+    return (
+      <ChatSidebar
+        sessions={chatSessions}
+        search={chatSearch}
+        onSearchChange={onChatSearchChange}
+        onNewChat={onNewChat}
+        onTogglePin={onTogglePinChat}
+        onDeleteSession={onDeleteChat}
+      />
+    );
+  }
 
   if (activeTab === 'library') {
     const items = [
@@ -164,8 +198,7 @@ export function LeftSidebarContent({
     );
   }
 
-  const upcomingLists: Record<'chat' | 'harnesses' | 'server', string[]> = {
-    chat: ['Chat Sessions (Phase 2)', 'System Prompt Presets'],
+  const upcomingLists: Record<'harnesses' | 'server', string[]> = {
     harnesses: ['Code Projects (Phase 3)', 'Work Projects', 'OpenCode & Hermes Adapters'],
     server: ['Local Daemon & Hosts', 'Inspecting Proxy (Phase 4)']
   };
@@ -204,12 +237,32 @@ interface MainWorkspaceProps {
   onDeleteModel: (modelName: string) => Promise<void>;
   onDataChanged: () => void;
   onRefreshHardware: () => void;
+  activeChatSession: ChatSession | null;
+  onSendChatMessage: (input: {
+    content: string;
+    attachments: ChatAttachment[];
+    editMessageId?: string;
+    regenerateFromMessageId?: string;
+  }) => Promise<void>;
+  onStopChatStream: () => void;
+  onBranchFromMessage: (messageId: string) => Promise<void>;
 }
 
 export function MainWorkspaceContent(props: MainWorkspaceProps) {
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
+
+  if (props.activeTab === 'chat') {
+    return (
+      <ChatView
+        session={props.activeChatSession}
+        onSendMessage={props.onSendChatMessage}
+        onStopStream={props.onStopChatStream}
+        onBranchFromMessage={props.onBranchFromMessage}
+      />
+    );
+  }
 
   if (props.activeTab === 'library') {
     return (
@@ -254,12 +307,6 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
   }
 
   const upcomingMeta = {
-    chat: {
-      title: 'Chat Playground',
-      phase: 'Phase 2',
-      description:
-        'Multi-session SQLite chat with streaming Markdown, collapsible thinking blocks, vision/file attachments, and inference parameters. Your selected model from the top Unified Model Picker will be used automatically.'
-    },
     harnesses: {
       title: 'Agent Harness Workspace',
       phase: 'Phase 3',
@@ -321,12 +368,28 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
 export function RightInspectorContent({
   activeTab,
   hardwareInfo,
-  onModelMutated
+  activeChatSession,
+  onModelMutated,
+  onUpdateChatSession
 }: {
   activeTab: NavigationTab;
   hardwareInfo?: HardwareInfo;
+  activeChatSession: ChatSession | null;
   onModelMutated: () => void;
+  onUpdateChatSession: (patch: {
+    systemPrompt?: string;
+    params?: Partial<ChatInferenceParams>;
+  }) => Promise<void>;
 }) {
+  if (activeTab === 'chat') {
+    return (
+      <ChatParametersInspector
+        session={activeChatSession}
+        onUpdateSession={onUpdateChatSession}
+      />
+    );
+  }
+
   if (activeTab === 'library') {
     return <LibraryInspector onModelMutated={onModelMutated} />;
   }
