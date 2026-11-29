@@ -173,8 +173,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'providers:search',
-    (_event, providerId: string, query: ModelSearchQuery) =>
-      providerRegistry.searchProvider(providerId, query)
+    async (_event, providerId: string, query: ModelSearchQuery) => {
+      const hardware = await detectHardwareInfo();
+      return providerRegistry.searchProvider(providerId, query, hardware);
+    }
   );
 
   ipcMain.handle(

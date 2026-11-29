@@ -36,8 +36,12 @@ export interface ModelSearchResult {
   summary: string;
   capabilities: ModelCapability[];
   downloads?: string;
+  popularityScore?: number;
   updatedAt?: string;
   url?: string;
+  parameterSizes?: string[];
+  minParamBillions?: number;
+  estimatedFit?: MemoryFitEstimate;
   variants?: ModelVariant[];
 }
 

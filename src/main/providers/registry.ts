@@ -17,7 +17,8 @@ export class ProviderRegistry {
 
   async searchProvider(
     providerId: string,
-    query: ModelSearchQuery
+    query: ModelSearchQuery,
+    hardware?: HardwareInfo
   ): Promise<ModelSearchResult[]> {
     const provider = this.configStore.listProviders().find((p) => p.id === providerId);
     if (!provider) {
@@ -25,12 +26,12 @@ export class ProviderRegistry {
     }
 
     if (provider.type === 'ollama-registry') {
-      return searchOllamaLibrary(query);
+      return searchOllamaLibrary(query, hardware);
     }
 
     if (provider.type === 'huggingface') {
       const token = this.configStore.getProviderApiKey(provider.id);
-      return searchHuggingFaceGguf(query, token);
+      return searchHuggingFaceGguf(query, token, hardware);
     }
 
     if (provider.type === 'oci-registry') {

@@ -49,6 +49,9 @@ describe('Ollama Library HTML parser', () => {
       summary: 'Qwen3.8 delivers substantial gains across coding and agentic tasks.',
       capabilities: ['vision', 'tools', 'thinking'],
       downloads: '7.8M pulls',
+      popularityScore: 7775318,
+      parameterSizes: ['27B'],
+      minParamBillions: 27,
       updatedAt: 'November 8, 2026'
     });
   });

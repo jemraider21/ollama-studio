@@ -138,6 +138,25 @@ function formatGiB(bytes: number): string {
   return `${(bytes / GIB).toFixed(1)} GB`;
 }
 
+/**
+ * Parses a parameter count token such as "7b", "0.5b", "135m", "32B", or "27b" into billions.
+ */
+export function parseParameterSizeToBillions(raw: string): number | undefined {
+  const match = raw.trim().match(/^(\d+(?:\.\d+)?)\s*([bm])$/i);
+  if (!match) return undefined;
+  const value = Number.parseFloat(match[1]);
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  return match[2].toLowerCase() === 'm' ? value / 1000 : value;
+}
+
+/**
+ * Estimates Q4_K_M disk footprint from parameter count in billions (~0.65 GiB per billion params)
+ * so Discover search cards can display a hardware-fit estimate before expanding variants.
+ */
+export function estimateQ4BytesFromBillions(paramBillions: number): number {
+  return Math.round(paramBillions * 0.65 * GIB);
+}
+
 export function estimateMemoryFit(
   sizeBytes: number | undefined,
   hardware: HardwareInfo

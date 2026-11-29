@@ -235,6 +235,7 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
       <DiscoverView
         providers={props.providers}
         installedModels={props.installedModels}
+        hardwareInfo={props.hardwareInfo}
       />
     );
   }

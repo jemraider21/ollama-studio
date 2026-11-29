@@ -5,7 +5,11 @@ import type {
   ModelSearchResult,
   ModelVariant
 } from '@shared/types/providers';
-import { estimateMemoryFit } from '../hardware/detector';
+import {
+  estimateMemoryFit,
+  estimateQ4BytesFromBillions,
+  parseParameterSizeToBillions
+} from '../hardware/detector';
 
 const HF_API_BASE = 'https://huggingface.co/api';
 
@@ -42,19 +46,53 @@ export function buildHfPullRef(repoId: string, quantization?: string): string {
   return `hf.co/${repoId}`;
 }
 
-function inferHfCapabilities(tags: string[] = []): ModelCapability[] {
+export function inferParamSizesFromRepoId(repoId: string): string[] {
+  const repoName = repoId.split('/').pop() ?? repoId;
+  const matches = Array.from(
+    repoName.matchAll(/(?:^|[-_.])(\d+(?:\.\d+)?[bm])(?=$|[-_.])/gi)
+  );
+  const sizes: string[] = [];
+  for (const m of matches) {
+    const label = m[1].toUpperCase();
+    if (!sizes.includes(label)) sizes.push(label);
+  }
+  return sizes;
+}
+
+function inferHfCapabilities(repoId: string, tags: string[] = []): ModelCapability[] {
   const lower = new Set(tags.map((t) => t.toLowerCase()));
+  const lowerName = repoId.toLowerCase();
   const caps: ModelCapability[] = [];
-  if (lower.has('vision') || lower.has('image-text-to-text') || lower.has('multimodal')) {
+  if (
+    lower.has('vision') ||
+    lower.has('image-text-to-text') ||
+    lower.has('multimodal') ||
+    /(?:^|[-_.])(vl|vision)(?=$|[-_.])/.test(lowerName)
+  ) {
     caps.push('vision');
   }
-  if (lower.has('tool-use') || lower.has('function-calling')) {
+  if (
+    lower.has('tool-use') ||
+    lower.has('function-calling') ||
+    lower.has('tools') ||
+    lowerName.includes('tool') ||
+    lowerName.includes('hermes')
+  ) {
     caps.push('tools');
   }
-  if (lower.has('reasoning') || lower.has('thinking')) {
+  if (
+    lower.has('reasoning') ||
+    lower.has('thinking') ||
+    /(?:^|[-_.])(r1|qwq|thinking|reasoning)(?=$|[-_.])/.test(lowerName)
+  ) {
     caps.push('thinking');
   }
-  if (lower.has('feature-extraction') || lower.has('sentence-similarity')) {
+  if (
+    lower.has('feature-extraction') ||
+    lower.has('sentence-similarity') ||
+    lowerName.includes('embed') ||
+    /(?:^|[-_.])(bge|e5)(?=$|[-_.])/.test(lowerName)
+  ) {
     caps.push('embedding');
   }
   return caps;
@@ -118,13 +156,14 @@ export function parseHfGgufTree(
 
 export async function searchHuggingFaceGguf(
   query: ModelSearchQuery,
-  apiToken?: string | null
+  apiToken?: string | null,
+  hardware?: HardwareInfo
 ): Promise<ModelSearchResult[]> {
   const params = new URLSearchParams({
     filter: 'gguf',
     sort: 'downloads',
     direction: '-1',
-    limit: String(query.limit ?? 25)
+    limit: String(query.limit ?? 35)
   });
 
   const q = query.query.trim();
@@ -150,8 +189,15 @@ export async function searchHuggingFaceGguf(
 
   const items = (await response.json()) as HfModelItem[];
   return items.map((item) => {
-    const caps = inferHfCapabilities(item.tags);
+    const caps = inferHfCapabilities(item.id, item.tags);
     const downloads = formatCompactCount(item.downloads);
+    const parameterSizes = inferParamSizesFromRepoId(item.id);
+    const parsedBillions = parameterSizes
+      .map((s) => parseParameterSizeToBillions(s))
+      .filter((v): v is number => v !== undefined);
+    const minParamBillions =
+      parsedBillions.length > 0 ? Math.min(...parsedBillions) : undefined;
+
     return {
       id: item.id,
       providerId: 'huggingface',
@@ -161,7 +207,14 @@ export async function searchHuggingFaceGguf(
         : `GGUF repository · ${item.likes ?? 0} likes`,
       capabilities: caps,
       downloads: downloads ? `${downloads} downloads` : undefined,
+      popularityScore: item.downloads,
       updatedAt: item.lastModified ? item.lastModified.slice(0, 10) : undefined,
+      parameterSizes: parameterSizes.length > 0 ? parameterSizes : undefined,
+      minParamBillions,
+      estimatedFit:
+        hardware && minParamBillions !== undefined
+          ? estimateMemoryFit(estimateQ4BytesFromBillions(minParamBillions), hardware)
+          : undefined,
       url: `https://huggingface.co/${item.id}`
     };
   });

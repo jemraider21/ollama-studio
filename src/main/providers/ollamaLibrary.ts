@@ -5,7 +5,11 @@ import type {
   ModelSearchResult,
   ModelVariant
 } from '@shared/types/providers';
-import { estimateMemoryFit } from '../hardware/detector';
+import {
+  estimateMemoryFit,
+  estimateQ4BytesFromBillions,
+  parseParameterSizeToBillions
+} from '../hardware/detector';
 
 const OLLAMA_SITE = 'https://ollama.com';
 const CACHE_TTL_MS = 5 * 60_000;
@@ -57,6 +61,18 @@ export function parseContextStringToTokens(raw: string): number | undefined {
   return Math.round(value * (unit === 'M' ? 1024 * 1024 : 1024));
 }
 
+function parseCompactNumber(raw: string): number | undefined {
+  const match = raw.trim().replace(/,/g, '').match(/^(\d+(?:\.\d+)?)\s*([KMB])?/i);
+  if (!match) return undefined;
+  const value = Number.parseFloat(match[1]);
+  if (!Number.isFinite(value)) return undefined;
+  const suffix = (match[2] ?? '').toUpperCase();
+  if (suffix === 'B') return Math.round(value * 1_000_000_000);
+  if (suffix === 'M') return Math.round(value * 1_000_000);
+  if (suffix === 'K') return Math.round(value * 1_000);
+  return Math.round(value);
+}
+
 export function parseOllamaSearchHtml(html: string): ModelSearchResult[] {
   const results: ModelSearchResult[] = [];
   const seen = new Set<string>();
@@ -77,32 +93,60 @@ export function parseOllamaSearchHtml(html: string): ModelSearchResult[] {
     const summaryMatch = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     const summary = summaryMatch ? stripTags(summaryMatch[1]) : '';
 
-    // Extract known capability pills (tools, vision, thinking, embedding)
-    const capabilities: ModelCapability[] = [];
-    const spanMatches = block.matchAll(/<span\b[^>]*>([\s\S]*?)<\/span>/gi);
-    for (const spanMatch of spanMatches) {
-      const text = stripTags(spanMatch[1]).toLowerCase();
-      if (
-        (text === 'tools' || text === 'vision' || text === 'thinking' || text === 'embedding') &&
-        !capabilities.includes(text)
-      ) {
-        capabilities.push(text);
-      }
-    }
-
     // Pull/download count (2026 title="... downloads" or legacy x-test-pull-count)
     let downloads: string | undefined;
+    let rawDownloadCountText: string | undefined;
+    let popularityScore: number | undefined;
     const downloadTitleMatch = block.match(
-      /title="[^"]*downloads"[^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/i
+      /title="([^"]*)downloads"[^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/i
     );
     const legacyPullsMatch = block.match(/x-test-pull-count[^>]*>([\s\S]*?)<\/span>/i);
     if (downloadTitleMatch) {
-      const count = stripTags(downloadTitleMatch[1]);
-      if (count) downloads = `${count} pulls`;
+      const exactTitleCount = parseCompactNumber(downloadTitleMatch[1]);
+      const displayCount = stripTags(downloadTitleMatch[2]);
+      rawDownloadCountText = displayCount;
+      if (displayCount) downloads = `${displayCount} pulls`;
+      popularityScore = exactTitleCount ?? parseCompactNumber(displayCount);
     } else if (legacyPullsMatch) {
       const count = stripTags(legacyPullsMatch[1]);
-      if (count) downloads = count;
+      rawDownloadCountText = count;
+      if (count) {
+        downloads = count;
+        popularityScore = parseCompactNumber(count);
+      }
     }
+
+    // Extract known capability pills and parameter size pills (lowercase e.g. "0.6b", "14b", "27b", "135m")
+    const capabilities: ModelCapability[] = [];
+    const parameterSizes: string[] = [];
+    const spanMatches = block.matchAll(/<span\b[^>]*>([\s\S]*?)<\/span>/gi);
+    for (const spanMatch of spanMatches) {
+      const text = stripTags(spanMatch[1]);
+      const lower = text.toLowerCase();
+      if (
+        (lower === 'tools' ||
+          lower === 'vision' ||
+          lower === 'thinking' ||
+          lower === 'embedding') &&
+        !capabilities.includes(lower)
+      ) {
+        capabilities.push(lower);
+      } else if (
+        text !== rawDownloadCountText &&
+        /^\d+(?:\.\d+)?[bm]$/.test(text)
+      ) {
+        const normalizedSize = text.toUpperCase();
+        if (!parameterSizes.includes(normalizedSize)) {
+          parameterSizes.push(normalizedSize);
+        }
+      }
+    }
+
+    const parsedBillions = parameterSizes
+      .map((s) => parseParameterSizeToBillions(s))
+      .filter((v): v is number => v !== undefined);
+    const minParamBillions =
+      parsedBillions.length > 0 ? Math.min(...parsedBillions) : undefined;
 
     // Updated timestamp (2026 title="Updated ..." or legacy x-test-updated)
     let updatedAt: string | undefined;
@@ -121,7 +165,10 @@ export function parseOllamaSearchHtml(html: string): ModelSearchResult[] {
       summary,
       capabilities,
       downloads,
+      popularityScore,
       updatedAt,
+      parameterSizes: parameterSizes.length > 0 ? parameterSizes : undefined,
+      minParamBillions,
       url: `${OLLAMA_SITE}/library/${name}`
     });
   }
@@ -244,42 +291,51 @@ export function parseOllamaTagsHtml(modelName: string, html: string): ModelVaria
 }
 
 export async function searchOllamaLibrary(
-  query: ModelSearchQuery
+  query: ModelSearchQuery,
+  hardware?: HardwareInfo
 ): Promise<ModelSearchResult[]> {
   const q = query.query.trim();
   const capability = query.capabilities?.[0];
   const cacheKey = `${q.toLowerCase()}::${capability ?? ''}`;
 
   const cached = searchCache.get(cacheKey);
+  let results: ModelSearchResult[];
+
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.value.slice(0, query.limit ?? 30);
+    results = cached.value;
+  } else {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (capability) params.set('c', capability);
+    const url = `${OLLAMA_SITE}/search${params.toString() ? `?${params.toString()}` : ''}`;
+
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'OllamaStudio/0.1 (+https://github.com/jemraider21/ollama-studio)'
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+
+    if (!response.ok) {
+      throw new Error(`Ollama Library search failed: HTTP ${response.status}`);
+    }
+
+    const html = await response.text();
+    results = parseOllamaSearchHtml(html);
+
+    searchCache.set(cacheKey, {
+      value: results,
+      expiresAt: Date.now() + CACHE_TTL_MS
+    });
   }
 
-  const params = new URLSearchParams();
-  if (q) params.set('q', q);
-  if (capability) params.set('c', capability);
-  const url = `${OLLAMA_SITE}/search${params.toString() ? `?${params.toString()}` : ''}`;
-
-  const response = await fetch(url, {
-    headers: {
-      'User-Agent': 'OllamaStudio/0.1 (+https://github.com/jemraider21/ollama-studio)'
-    },
-    signal: AbortSignal.timeout(8000)
-  });
-
-  if (!response.ok) {
-    throw new Error(`Ollama Library search failed: HTTP ${response.status}`);
-  }
-
-  const html = await response.text();
-  const parsed = parseOllamaSearchHtml(html);
-
-  searchCache.set(cacheKey, {
-    value: parsed,
-    expiresAt: Date.now() + CACHE_TTL_MS
-  });
-
-  return parsed.slice(0, query.limit ?? 30);
+  return results.slice(0, query.limit ?? 30).map((item) => ({
+    ...item,
+    estimatedFit:
+      hardware && item.minParamBillions !== undefined
+        ? estimateMemoryFit(estimateQ4BytesFromBillions(item.minParamBillions), hardware)
+        : undefined
+  }));
 }
 
 export async function getOllamaLibraryVariants(

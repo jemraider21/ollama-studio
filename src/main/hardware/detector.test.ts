@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { HardwareInfo } from '@shared/types/ollama';
-import { estimateMemoryFit, parseNvidiaSmiCsv } from './detector';
+import {
+  estimateMemoryFit,
+  estimateQ4BytesFromBillions,
+  parseNvidiaSmiCsv,
+  parseParameterSizeToBillions
+} from './detector';
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -70,5 +75,14 @@ describe('hardware detector & VRAM fit estimator', () => {
 
     const fit = estimateMemoryFit(40 * GIB, hw);
     expect(fit.level).toBe('too-large');
+  });
+
+  it('parses parameter size labels and estimates Q4 memory footprint', () => {
+    expect(parseParameterSizeToBillions('14b')).toBe(14);
+    expect(parseParameterSizeToBillions('0.5B')).toBe(0.5);
+    expect(parseParameterSizeToBillions('135m')).toBeCloseTo(0.135);
+    expect(parseParameterSizeToBillions('latest')).toBeUndefined();
+
+    expect(estimateQ4BytesFromBillions(8)).toBe(Math.round(8 * 0.65 * GIB));
   });
 });
