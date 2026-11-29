@@ -1,3 +1,22 @@
+import type {
+  HardwareInfo,
+  InstalledOllamaModel,
+  LocalOllamaStatus,
+  OllamaHostProfile,
+  OllamaModelShowInfo,
+  PullJob,
+  RunningOllamaModel
+} from './ollama';
+import type {
+  InferenceModel,
+  ModelSearchQuery,
+  ModelSearchResult,
+  ModelVariant,
+  ProviderConfig,
+  ProviderTestResult,
+  SaveProviderInput
+} from './providers';
+
 export type NavigationTab =
   | 'discover'
   | 'library'
@@ -23,6 +42,7 @@ export interface AppRuntimeInfo {
   nodeVersion: string;
   isFlatpak: boolean;
   flatpakId: string | null;
+  safeStorageAvailable: boolean;
   paths: XdgPaths;
 }
 
@@ -35,7 +55,47 @@ export interface OllamaPingResult {
 }
 
 export interface OllamaStudioApi {
+  // Runtime & system
   getRuntimeInfo: () => Promise<AppRuntimeInfo>;
-  pingOllama: (hostUrl?: string) => Promise<OllamaPingResult>;
+  getHardwareInfo: (refresh?: boolean) => Promise<HardwareInfo>;
   openExternal: (url: string) => Promise<void>;
+
+  // Ollama host management & existing-installation discovery
+  listHosts: () => Promise<OllamaHostProfile[]>;
+  saveHost: (host: Omit<OllamaHostProfile, 'id'> & { id?: string }) => Promise<OllamaHostProfile>;
+  deleteHost: (hostId: string) => Promise<void>;
+  pingOllama: (hostUrl?: string) => Promise<OllamaPingResult>;
+  detectLocalOllama: () => Promise<LocalOllamaStatus>;
+  startLocalOllama: () => Promise<{ started: boolean; message: string }>;
+
+  // Ollama model library & runtime operations
+  listInstalledModels: (hostUrl?: string) => Promise<InstalledOllamaModel[]>;
+  showModel: (modelName: string, hostUrl?: string) => Promise<OllamaModelShowInfo>;
+  listRunningModels: (hostUrl?: string) => Promise<RunningOllamaModel[]>;
+  unloadModel: (modelName: string, hostUrl?: string) => Promise<void>;
+  deleteModel: (modelName: string, hostUrl?: string) => Promise<void>;
+  copyModel: (source: string, destination: string, hostUrl?: string) => Promise<void>;
+
+  // Pull queue
+  startPull: (input: {
+    modelRef: string;
+    hostId: string;
+    hostUrl: string;
+    providerId: string;
+  }) => Promise<PullJob>;
+  cancelPull: (jobId: string) => Promise<void>;
+  listPullJobs: () => Promise<PullJob[]>;
+  clearFinishedPullJobs: () => Promise<void>;
+  onPullJobsUpdated: (callback: (jobs: PullJob[]) => void) => () => void;
+
+  // Pluggable model providers (Ollama Library, Hugging Face, Cloud AI, Custom)
+  listProviders: () => Promise<ProviderConfig[]>;
+  saveProvider: (input: SaveProviderInput) => Promise<ProviderConfig>;
+  deleteProvider: (providerId: string) => Promise<void>;
+  testProvider: (providerId: string) => Promise<ProviderTestResult>;
+  searchProvider: (providerId: string, query: ModelSearchQuery) => Promise<ModelSearchResult[]>;
+  getProviderVariants: (providerId: string, modelId: string) => Promise<ModelVariant[]>;
+
+  // Unified inference model picker (Local Ollama + Remote Ollama + Cloud AI)
+  listAllInferenceModels: (activeHostId?: string) => Promise<InferenceModel[]>;
 }

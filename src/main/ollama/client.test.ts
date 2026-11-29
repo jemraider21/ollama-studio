@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { inferModelSource, normalizeHostUrl, parseShowModelResponse } from './client';
+
+describe('ollama client helpers', () => {
+  it('normalizes host URLs and strips trailing slashes', () => {
+    expect(normalizeHostUrl()).toBe('http://127.0.0.1:11434');
+    expect(normalizeHostUrl('http://192.168.1.50:11434///')).toBe('http://192.168.1.50:11434');
+  });
+
+  it('infers model sources accurately', () => {
+    expect(inferModelSource('qwen2.5-coder:14b')).toBe('ollama-library');
+    expect(inferModelSource('hf.co/bartowski/Qwen2.5-14B-Instruct-GGUF:Q4_K_M')).toBe(
+      'huggingface'
+    );
+    expect(inferModelSource('registry.internal.local:5000/team/custom-llm:latest')).toBe(
+      'custom'
+    );
+  });
+
+  it('extracts architecture, parameter count, context length, and capabilities from /api/show', () => {
+    const info = parseShowModelResponse('qwen2.5:7b', {
+      license: 'Apache-2.0',
+      capabilities: ['completion', 'tools'],
+      details: {
+        family: 'qwen2',
+        parameter_size: '7.6B',
+        quantization_level: 'Q4_K_M'
+      },
+      model_info: {
+        'general.architecture': 'qwen2',
+        'general.parameter_count': 7615616512,
+        'qwen2.context_length': 32768
+      }
+    });
+
+    expect(info.architecture).toBe('qwen2');
+    expect(info.parameterCount).toBe(7615616512);
+    expect(info.contextLength).toBe(32768);
+    expect(info.capabilities).toEqual(['completion', 'tools']);
+  });
+});

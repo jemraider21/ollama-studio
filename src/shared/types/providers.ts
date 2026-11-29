@@ -1,10 +1,14 @@
+import type { MemoryFitEstimate } from './ollama';
+
 export type ModelProviderType =
   | 'ollama-registry'
   | 'huggingface'
   | 'oci-registry'
-  | 'openai-compatible'
+  | 'openai'
   | 'anthropic'
-  | 'google-gemini';
+  | 'google-gemini'
+  | 'openrouter'
+  | 'openai-compatible';
 
 export type ModelCapability = 'tools' | 'vision' | 'thinking' | 'embedding';
 
@@ -12,7 +16,6 @@ export interface ModelSearchQuery {
   query: string;
   capabilities?: ModelCapability[];
   limit?: number;
-  cursor?: string;
 }
 
 export interface ModelVariant {
@@ -22,7 +25,8 @@ export interface ModelVariant {
   parameterSize?: string;
   sizeBytes?: number;
   contextLength?: number;
-  pullRef?: string;
+  pullRef: string;
+  fit?: MemoryFitEstimate;
 }
 
 export interface ModelSearchResult {
@@ -31,8 +35,9 @@ export interface ModelSearchResult {
   name: string;
   summary: string;
   capabilities: ModelCapability[];
-  downloads?: number;
+  downloads?: string;
   updatedAt?: string;
+  url?: string;
   variants?: ModelVariant[];
 }
 
@@ -40,23 +45,46 @@ export interface InferenceModel {
   id: string;
   providerId: string;
   providerName: string;
+  providerType: ModelProviderType | 'ollama-host';
   displayName: string;
   isLocal: boolean;
   capabilities: ModelCapability[];
+  sizeBytes?: number;
   contextLength?: number;
+  hostId?: string;
 }
 
-export interface ModelProvider {
+export interface ProviderConfig {
   id: string;
   name: string;
   type: ModelProviderType;
+  builtIn: boolean;
   enabled: boolean;
   supportsSearch: boolean;
   supportsPull: boolean;
   supportsInference: boolean;
-  config: Record<string, unknown>;
-  search?: (query: ModelSearchQuery) => Promise<ModelSearchResult[]>;
-  getVariants?: (modelId: string) => Promise<ModelVariant[]>;
-  resolvePullRef?: (modelId: string, variantId: string) => string;
-  listModels?: () => Promise<InferenceModel[]>;
+  baseUrl?: string;
+  registryHost?: string;
+  hasApiKey: boolean;
+  defaultModels?: string[];
+  description?: string;
+}
+
+export interface SaveProviderInput {
+  id?: string;
+  name: string;
+  type: ModelProviderType;
+  enabled: boolean;
+  baseUrl?: string;
+  registryHost?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  defaultModels?: string[];
+  description?: string;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  message: string;
+  modelCount?: number;
 }

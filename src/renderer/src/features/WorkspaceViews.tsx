@@ -1,100 +1,181 @@
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
+import type {
+  HardwareInfo,
+  InstalledOllamaModel,
+  LocalOllamaStatus,
+  OllamaHostProfile,
+  PullJob,
+  RunningOllamaModel
+} from '@shared/types/ollama';
+import type { ProviderConfig } from '@shared/types/providers';
+import { cn } from '@renderer/lib/cn';
+import { formatBytes } from '@renderer/lib/format';
+import { useAppStore } from '@renderer/store/useAppStore';
+import { DiscoverView } from './discover/DiscoverView';
+import { LibraryInspector } from './library/LibraryInspector';
+import { LibraryView } from './library/LibraryView';
+import { SettingsView } from './settings/SettingsView';
 
-interface ViewContextProps {
+interface LeftSidebarProps {
   activeTab: NavigationTab;
-  runtimeInfo?: AppRuntimeInfo;
-  pingResult?: OllamaPingResult;
+  hosts: OllamaHostProfile[];
+  providers: ProviderConfig[];
+  installedCount: number;
+  runningCount: number;
+  pullCount: number;
 }
 
-const SECTION_DESCRIPTIONS: Record<
-  NavigationTab,
-  { title: string; subtitle: string; planned: string[]; phase: string }
-> = {
-  discover: {
-    title: 'Model Discovery',
-    subtitle:
-      'Search and pull models from Ollama Library, Hugging Face GGUF repositories, and custom registries.',
-    phase: 'Phase 1',
-    planned: [
-      'Ollama Library (ollama.com) search with capability filters (tools, vision, thinking)',
-      'Hugging Face GGUF search with quantization breakdown and VRAM fit badges',
-      'Pluggable OCI registries & Cloud AI providers (OpenAI, Anthropic, Google Gemini, OpenRouter)'
-    ]
-  },
-  library: {
-    title: 'Local Model Library',
-    subtitle:
-      'Inspect installed Ollama models, monitor loaded VRAM/RAM models, and manage pull queues.',
-    phase: 'Phase 1',
-    planned: [
-      'Installed models table via /api/tags and /api/show metadata inspector',
-      'Active / running models monitor (/api/ps) with one-click unload',
-      'VRAM/RAM fit estimation from local Linux GPU and system memory detection'
-    ]
-  },
-  chat: {
-    title: 'Chat Playground',
-    subtitle:
-      'Multi-session local and cloud chat with full inference controls, attachments, and streaming telemetry.',
-    phase: 'Phase 2',
-    planned: [
-      'SQLite-backed chat sessions with search, branching, and Markdown/JSON export',
-      'Unified model selector across local Ollama, remote Ollama hosts, and Cloud AI APIs',
-      'Collapsible thinking blocks, vision/file attachments, TTFT and tok/s telemetry'
-    ]
-  },
-  harnesses: {
-    title: 'Agent Harness Workspace',
-    subtitle:
-      'Bionic-style Code and Work project spaces supporting OpenCode, Hermes, and any custom CLI harness.',
-    phase: 'Phase 3',
-    planned: [
-      'Code Projects & Work Projects bound to local directories with per-project model routing',
-      'Built-in OpenCode & Hermes adapters plus Custom CLI Harness builder',
-      'Hybrid embedded PTY terminal (with flatpak-spawn --host bridge) & structured ACP/HTTP UI',
-      'Ephemeral env/flag injection by default + opt-in "Write to Project Config" preview'
-    ]
-  },
-  server: {
-    title: 'Local Server & Traffic Inspector',
-    subtitle:
-      'Manage local and remote Ollama hosts and inspect live /api/* and /v1/* agent traffic.',
-    phase: 'Phase 4',
-    planned: [
-      'Local & remote Ollama host profiles with latency and version monitoring',
-      'Linux daemon status detection (systemd ollama.service / standalone)',
-      'Toggleable local inspecting HTTP proxy (127.0.0.1:11435) for debugging harness requests'
-    ]
-  },
-  settings: {
-    title: 'Settings & Runtime Environment',
-    subtitle:
-      'Configure providers, encrypted API keys, Flatpak host bridge status, and XDG data directories.',
-    phase: 'Phase 0–4',
-    planned: [
-      'Encrypted Cloud AI & Hugging Face keys via Electron safeStorage (libsecret)',
-      'Custom ModelProvider & HarnessAdapter JSON/UI definitions',
-      'Dark/light theme and XDG directory inspection'
-    ]
-  }
-};
+export function LeftSidebarContent({
+  activeTab,
+  hosts,
+  providers,
+  installedCount,
+  runningCount,
+  pullCount
+}: LeftSidebarProps) {
+  const {
+    librarySubTab,
+    setLibrarySubTab,
+    discoverProviderId,
+    setDiscoverProviderId,
+    settingsSubTab,
+    setSettingsSubTab,
+    activeHostId,
+    setActiveHost,
+    setActiveTab
+  } = useAppStore();
 
-export function LeftSidebarContent({ activeTab }: { activeTab: NavigationTab }) {
-  const lists: Record<NavigationTab, string[]> = {
-    discover: ['Ollama Library', 'Hugging Face (GGUF)', 'Cloud AI Providers', 'Custom Registries'],
-    library: ['Installed Models', 'Loaded in Memory', 'Pull Queue'],
-    chat: ['New Session (Phase 2)', 'System Prompt Presets'],
-    harnesses: ['Code Projects', 'Work Projects', 'Installed Harnesses (OpenCode, Hermes)'],
-    server: ['Local Ollama (127.0.0.1:11434)', 'Remote Hosts', 'Traffic Inspector Proxy'],
-    settings: ['General & Appearance', 'Providers & API Keys', 'Flatpak & Host Bridge']
+  if (activeTab === 'library') {
+    const items = [
+      { id: 'installed' as const, label: 'Installed Models', badge: installedCount },
+      { id: 'running' as const, label: 'Loaded in Memory', badge: runningCount },
+      { id: 'pulls' as const, label: 'Pull Queue', badge: pullCount }
+    ];
+    return (
+      <div className="space-y-4">
+        <div className="space-y-1">
+          {items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setLibrarySubTab(item.id)}
+              className={cn(
+                'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+                librarySubTab === item.id
+                  ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <span>{item.label}</span>
+              <span className="font-mono text-[10px] opacity-80">{item.badge}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="border-t border-[var(--border-subtle)] pt-3">
+          <div className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            Ollama Hosts
+          </div>
+          <div className="space-y-0.5">
+            {hosts.map((host) => (
+              <button
+                key={host.id}
+                type="button"
+                onClick={() => setActiveHost(host.id, host.url)}
+                className={cn(
+                  'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+                  activeHostId === host.id
+                    ? 'bg-[var(--bg-elevated)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                )}
+              >
+                <span className="truncate">{host.name}</span>
+                {activeHostId === host.id && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 'discover') {
+    const pullProviders = providers.filter((p) => p.enabled && p.supportsPull);
+    return (
+      <div className="space-y-1">
+        <div className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+          Model Providers
+        </div>
+        {pullProviders.map((provider) => (
+          <button
+            key={provider.id}
+            type="button"
+            onClick={() => setDiscoverProviderId(provider.id)}
+            className={cn(
+              'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+              discoverProviderId === provider.id
+                ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <span className="truncate">{provider.name}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('settings');
+            setSettingsSubTab('providers');
+          }}
+          className="mt-2 w-full rounded-md border border-dashed border-[var(--border-strong)] px-2.5 py-1.5 text-left text-xs text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        >
+          + Manage Providers
+        </button>
+      </div>
+    );
+  }
+
+  if (activeTab === 'settings') {
+    const items = [
+      { id: 'providers' as const, label: 'Providers & API Keys' },
+      { id: 'hosts' as const, label: 'Ollama Hosts' },
+      { id: 'environment' as const, label: 'Hardware & Environment' }
+    ];
+    return (
+      <div className="space-y-1">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSettingsSubTab(item.id)}
+            className={cn(
+              'w-full rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+              settingsSubTab === item.id
+                ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  const upcomingLists: Record<'chat' | 'harnesses' | 'server', string[]> = {
+    chat: ['Chat Sessions (Phase 2)', 'System Prompt Presets'],
+    harnesses: ['Code Projects (Phase 3)', 'Work Projects', 'OpenCode & Hermes Adapters'],
+    server: ['Local Daemon & Hosts', 'Inspecting Proxy (Phase 4)']
   };
 
   return (
     <div className="space-y-1">
-      {lists[activeTab].map((entry) => (
+      {upcomingLists[activeTab].map((entry) => (
         <div
           key={entry}
-          className="rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          className="rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)]"
         >
           {entry}
         </div>
@@ -103,155 +184,198 @@ export function LeftSidebarContent({ activeTab }: { activeTab: NavigationTab }) 
   );
 }
 
-export function MainWorkspaceContent({
-  activeTab,
-  runtimeInfo,
-  pingResult
-}: ViewContextProps) {
-  const section = SECTION_DESCRIPTIONS[activeTab];
+interface MainWorkspaceProps {
+  activeTab: NavigationTab;
+  runtimeInfo?: AppRuntimeInfo;
+  hardwareInfo?: HardwareInfo;
+  pingResult?: OllamaPingResult;
+  localStatus?: LocalOllamaStatus;
+  hosts: OllamaHostProfile[];
+  providers: ProviderConfig[];
+  installedModels: InstalledOllamaModel[];
+  runningModels: RunningOllamaModel[];
+  pullJobs: PullJob[];
+  isLoadingLibrary: boolean;
+  onRefreshLibrary: () => void;
+  onStartLocalOllama: () => Promise<void>;
+  isStartingLocal: boolean;
+  startMessage: string | null;
+  onUnloadModel: (modelName: string) => Promise<void>;
+  onDeleteModel: (modelName: string) => Promise<void>;
+  onDataChanged: () => void;
+  onRefreshHardware: () => void;
+}
+
+export function MainWorkspaceContent(props: MainWorkspaceProps) {
+  const selectedModel = useAppStore((s) => s.selectedModel);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
+
+  if (props.activeTab === 'library') {
+    return (
+      <LibraryView
+        pingResult={props.pingResult}
+        localStatus={props.localStatus}
+        installedModels={props.installedModels}
+        runningModels={props.runningModels}
+        pullJobs={props.pullJobs}
+        isLoading={props.isLoadingLibrary}
+        onRefresh={props.onRefreshLibrary}
+        onStartLocalOllama={props.onStartLocalOllama}
+        isStartingLocal={props.isStartingLocal}
+        startMessage={props.startMessage}
+        onUnloadModel={props.onUnloadModel}
+        onDeleteModel={props.onDeleteModel}
+      />
+    );
+  }
+
+  if (props.activeTab === 'discover') {
+    return (
+      <DiscoverView
+        providers={props.providers}
+        installedModels={props.installedModels}
+      />
+    );
+  }
+
+  if (props.activeTab === 'settings') {
+    return (
+      <SettingsView
+        runtimeInfo={props.runtimeInfo}
+        hardwareInfo={props.hardwareInfo}
+        hosts={props.hosts}
+        providers={props.providers}
+        onDataChanged={props.onDataChanged}
+        onRefreshHardware={props.onRefreshHardware}
+      />
+    );
+  }
+
+  const upcomingMeta = {
+    chat: {
+      title: 'Chat Playground',
+      phase: 'Phase 2',
+      description:
+        'Multi-session SQLite chat with streaming Markdown, collapsible thinking blocks, vision/file attachments, and inference parameters. Your selected model from the top Unified Model Picker will be used automatically.'
+    },
+    harnesses: {
+      title: 'Agent Harness Workspace',
+      phase: 'Phase 3',
+      description:
+        'Bionic-style Code & Work project workspaces with pluggable adapters for OpenCode, Hermes, and custom CLI harnesses (hybrid embedded PTY with flatpak-spawn --host + structured protocol UI).'
+    },
+    server: {
+      title: 'Local Server & Traffic Inspector',
+      phase: 'Phase 4',
+      description:
+        'Manage local Ollama daemon environment variables and inspect live /api/* and /v1/* traffic routed from agent harnesses through Ollama Studio’s built-in inspecting proxy.'
+    }
+  }[props.activeTab];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-4">
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-              {section.title}
-            </h1>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              {section.subtitle}
-            </p>
-          </div>
-          <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)]">
-            {section.phase}
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-base font-semibold text-[var(--text-primary)]">
+            {upcomingMeta.title}
+          </h1>
+          <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+            {upcomingMeta.phase}
           </span>
         </div>
+        <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+          {upcomingMeta.description}
+        </p>
 
-        <ul className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-secondary)]">
-          {section.planned.map((item) => (
-            <li key={item} className="flex items-start gap-2">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+        {selectedModel && (
+          <div className="mt-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+            <span className="text-[var(--text-muted)]">Active Unified Model: </span>
+            <span className="font-mono font-medium text-[var(--text-primary)]">
+              {selectedModel.displayName}
+            </span>{' '}
+            <span className="text-[var(--text-muted)]">({selectedModel.providerName})</span>
+          </div>
+        )}
 
-      {/* Live Environment Diagnostics Card */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <h2 className="text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-            Runtime Environment
-          </h2>
-          <dl className="mt-3 space-y-1.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">App ID</dt>
-              <dd className="font-mono text-[var(--text-primary)]">
-                {runtimeInfo?.appId ?? '—'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">Execution Mode</dt>
-              <dd className="text-[var(--text-primary)]">
-                {runtimeInfo?.isFlatpak
-                  ? `Flatpak (${runtimeInfo.flatpakId})`
-                  : 'Native Host'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">Platform / Arch</dt>
-              <dd className="font-mono text-[var(--text-primary)]">
-                {runtimeInfo ? `${runtimeInfo.platform} (${runtimeInfo.arch})` : '—'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">Electron / Node</dt>
-              <dd className="font-mono text-[var(--text-primary)]">
-                {runtimeInfo
-                  ? `${runtimeInfo.electronVersion} / ${runtimeInfo.nodeVersion}`
-                  : '—'}
-              </dd>
-            </div>
-          </dl>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <h2 className="text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-            Host Ollama Connection
-          </h2>
-          <dl className="mt-3 space-y-1.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">Endpoint</dt>
-              <dd className="font-mono text-[var(--text-primary)]">
-                {pingResult?.hostUrl ?? 'http://127.0.0.1:11434'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">Status</dt>
-              <dd
-                className={
-                  pingResult?.connected
-                    ? 'font-medium text-[var(--success)]'
-                    : 'font-medium text-[var(--warning)]'
-                }
-              >
-                {pingResult?.connected ? 'Connected' : 'Not Connected'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">Server Version</dt>
-              <dd className="font-mono text-[var(--text-primary)]">
-                {pingResult?.version ?? '—'}
-              </dd>
-            </div>
-            {pingResult?.error && (
-              <div className="pt-1 text-[11px] text-[var(--text-muted)]">
-                {pingResult.error}
-              </div>
-            )}
-          </dl>
-        </div>
+        {props.activeTab === 'server' && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('settings');
+                setSettingsSubTab('hosts');
+              }}
+              className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+            >
+              Manage Ollama Hosts Now →
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 export function RightInspectorContent({
-  runtimeInfo
+  activeTab,
+  hardwareInfo,
+  onModelMutated
 }: {
-  runtimeInfo?: AppRuntimeInfo;
+  activeTab: NavigationTab;
+  hardwareInfo?: HardwareInfo;
+  onModelMutated: () => void;
 }) {
+  if (activeTab === 'library') {
+    return <LibraryInspector onModelMutated={onModelMutated} />;
+  }
+
   return (
     <div className="space-y-4 text-xs">
       <div>
         <h3 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-          XDG Paths
+          Hardware Capacity
         </h3>
-        <div className="mt-2 space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 font-mono text-[11px] break-all text-[var(--text-secondary)]">
-          <div>
-            <span className="text-[var(--text-muted)]">config: </span>
-            {runtimeInfo?.paths.configDir ?? '—'}
+        <div className="mt-2 space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+          <div className="flex justify-between">
+            <span className="text-[var(--text-muted)]">VRAM</span>
+            <span className="font-mono text-[var(--text-primary)]">
+              {hardwareInfo && hardwareInfo.totalVramBytes > 0
+                ? formatBytes(hardwareInfo.totalVramBytes)
+                : 'CPU Only'}
+            </span>
           </div>
-          <div>
-            <span className="text-[var(--text-muted)]">data: </span>
-            {runtimeInfo?.paths.dataDir ?? '—'}
-          </div>
-          <div>
-            <span className="text-[var(--text-muted)]">cache: </span>
-            {runtimeInfo?.paths.cacheDir ?? '—'}
+          <div className="flex justify-between">
+            <span className="text-[var(--text-muted)]">System RAM</span>
+            <span className="font-mono text-[var(--text-primary)]">
+              {hardwareInfo ? formatBytes(hardwareInfo.ramTotalBytes) : '—'}
+            </span>
           </div>
         </div>
       </div>
 
       <div>
         <h3 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-          Phase 0 Status
+          Fit Badge Legend
         </h3>
-        <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
-          Desktop shell, typed IPC bridge, Flatpak runtime detection, and LM
-          Studio–style layout are active. Model providers and Ollama library
-          controls land in Phase 1.
-        </p>
+        <ul className="mt-2 space-y-1.5 text-[11px] text-[var(--text-secondary)]">
+          <li>
+            <span className="font-medium text-emerald-400">Fits in VRAM:</span> Runs fully
+            on GPU.
+          </li>
+          <li>
+            <span className="font-medium text-amber-400">Partial Offload:</span> Splits
+            layers across GPU + RAM.
+          </li>
+          <li>
+            <span className="font-medium text-orange-400">CPU Only:</span> Fits in system
+            RAM without GPU VRAM.
+          </li>
+          <li>
+            <span className="font-medium text-red-400">Exceeds Memory:</span> Larger than
+            detected memory capacity.
+          </li>
+        </ul>
       </div>
     </div>
   );

@@ -1,0 +1,319 @@
+import type { OllamaPingResult } from '@shared/types/ipc';
+import type {
+  HardwareInfo,
+  InstalledOllamaModel,
+  OllamaModelDetails,
+  OllamaModelShowInfo,
+  RunningOllamaModel
+} from '@shared/types/ollama';
+import { estimateMemoryFit } from '../hardware/detector';
+
+export const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434';
+
+export function normalizeHostUrl(hostUrl?: string): string {
+  return (hostUrl?.trim() || DEFAULT_OLLAMA_HOST).replace(/\/+$/, '');
+}
+
+export function inferModelSource(
+  name: string
+): 'ollama-library' | 'huggingface' | 'custom' {
+  const lower = name.toLowerCase();
+  if (lower.startsWith('hf.co/') || lower.startsWith('huggingface.co/')) {
+    return 'huggingface';
+  }
+  const slashIndex = lower.indexOf('/');
+  if (slashIndex > 0) {
+    const firstSegment = lower.slice(0, slashIndex);
+    if (firstSegment.includes('.') || firstSegment.includes(':')) {
+      return 'custom';
+    }
+  }
+  return 'ollama-library';
+}
+
+export function parseShowModelResponse(
+  modelName: string,
+  payload: Record<string, unknown>
+): OllamaModelShowInfo {
+  const details = (payload.details as OllamaModelDetails | undefined) ?? {};
+  const modelInfo = (payload.model_info as Record<string, unknown> | undefined) ?? {};
+  const capabilities = Array.isArray(payload.capabilities)
+    ? payload.capabilities.filter((c): c is string => typeof c === 'string')
+    : [];
+
+  let contextLength: number | null = null;
+  let parameterCount: number | null = null;
+  let architecture: string | null = null;
+
+  for (const [key, value] of Object.entries(modelInfo)) {
+    if (key === 'general.architecture' && typeof value === 'string') {
+      architecture = value;
+    } else if (key === 'general.parameter_count' && typeof value === 'number') {
+      parameterCount = value;
+    } else if (key.endsWith('.context_length') && typeof value === 'number') {
+      contextLength = value;
+    }
+  }
+
+  return {
+    name: modelName,
+    license: typeof payload.license === 'string' ? payload.license : undefined,
+    modelfile: typeof payload.modelfile === 'string' ? payload.modelfile : undefined,
+    parameters: typeof payload.parameters === 'string' ? payload.parameters : undefined,
+    template: typeof payload.template === 'string' ? payload.template : undefined,
+    system: typeof payload.system === 'string' ? payload.system : undefined,
+    details,
+    capabilities,
+    contextLength,
+    parameterCount,
+    architecture
+  };
+}
+
+export async function pingOllamaHost(
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<OllamaPingResult> {
+  const target = normalizeHostUrl(hostUrl);
+  const started = performance.now();
+
+  try {
+    const response = await fetch(`${target}/api/version`, {
+      headers,
+      signal: AbortSignal.timeout(2500)
+    });
+    const latencyMs = Math.round(performance.now() - started);
+
+    if (!response.ok) {
+      return {
+        hostUrl: target,
+        connected: false,
+        version: null,
+        latencyMs,
+        error: `HTTP ${response.status} ${response.statusText}`
+      };
+    }
+
+    const data = (await response.json()) as { version?: string };
+    return {
+      hostUrl: target,
+      connected: true,
+      version: data.version ?? 'unknown',
+      latencyMs,
+      error: null
+    };
+  } catch (err) {
+    return {
+      hostUrl: target,
+      connected: false,
+      version: null,
+      latencyMs: null,
+      error: err instanceof Error ? err.message : 'Unable to reach Ollama host'
+    };
+  }
+}
+
+export async function listOllamaModels(
+  hardware: HardwareInfo,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<InstalledOllamaModel[]> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/tags`, {
+    headers,
+    signal: AbortSignal.timeout(5000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to list models: HTTP ${response.status} ${response.statusText}`);
+  }
+
+  const data = (await response.json()) as {
+    models?: Array<{
+      name: string;
+      model?: string;
+      modified_at?: string;
+      size?: number;
+      digest?: string;
+      details?: OllamaModelDetails;
+    }>;
+  };
+
+  return (data.models ?? []).map((item) => {
+    const size = item.size ?? 0;
+    return {
+      name: item.name,
+      model: item.model ?? item.name,
+      modified_at: item.modified_at ?? '',
+      size,
+      digest: item.digest ?? '',
+      details: item.details ?? {},
+      source: inferModelSource(item.name),
+      fit: estimateMemoryFit(size, hardware)
+    };
+  });
+}
+
+export async function showOllamaModel(
+  modelName: string,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<OllamaModelShowInfo> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/show`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ name: modelName }),
+    signal: AbortSignal.timeout(5000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to inspect model "${modelName}": HTTP ${response.status}`);
+  }
+
+  const payload = (await response.json()) as Record<string, unknown>;
+  return parseShowModelResponse(modelName, payload);
+}
+
+export async function listRunningOllamaModels(
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<RunningOllamaModel[]> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/ps`, {
+    headers,
+    signal: AbortSignal.timeout(5000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to query running models: HTTP ${response.status}`);
+  }
+
+  const data = (await response.json()) as { models?: RunningOllamaModel[] };
+  return data.models ?? [];
+}
+
+export async function unloadOllamaModel(
+  modelName: string,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<void> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ model: modelName, prompt: '', keep_alive: 0, stream: false }),
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to unload "${modelName}": HTTP ${response.status}`);
+  }
+}
+
+export async function deleteOllamaModel(
+  modelName: string,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<void> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/delete`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ name: modelName }),
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to delete "${modelName}": HTTP ${response.status}`);
+  }
+}
+
+export async function copyOllamaModel(
+  source: string,
+  destination: string,
+  hostUrl?: string,
+  headers?: Record<string, string>
+): Promise<void> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/copy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ source, destination }),
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to copy "${source}" to "${destination}": HTTP ${response.status}`);
+  }
+}
+
+export interface PullProgressChunk {
+  status: string;
+  digest?: string;
+  total?: number;
+  completed?: number;
+  error?: string;
+}
+
+export async function pullOllamaModelStream(
+  modelRef: string,
+  hostUrl: string,
+  options: {
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+    onChunk: (chunk: PullProgressChunk) => void;
+  }
+): Promise<void> {
+  const target = normalizeHostUrl(hostUrl);
+  const response = await fetch(`${target}/api/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options.headers },
+    body: JSON.stringify({ name: modelRef, stream: true }),
+    signal: options.signal
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => '');
+    throw new Error(
+      `Pull failed with HTTP ${response.status}${bodyText ? `: ${bodyText}` : ''}`
+    );
+  }
+
+  if (!response.body) {
+    throw new Error('Ollama pull response had no stream body');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let newlineIndex = buffer.indexOf('\n');
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex).trim();
+      buffer = buffer.slice(newlineIndex + 1);
+      if (line) {
+        const parsed = JSON.parse(line) as PullProgressChunk;
+        if (parsed.error) {
+          throw new Error(parsed.error);
+        }
+        options.onChunk(parsed);
+      }
+      newlineIndex = buffer.indexOf('\n');
+    }
+  }
+
+  const trailing = buffer.trim();
+  if (trailing) {
+    const parsed = JSON.parse(trailing) as PullProgressChunk;
+    if (parsed.error) {
+      throw new Error(parsed.error);
+    }
+    options.onChunk(parsed);
+  }
+}

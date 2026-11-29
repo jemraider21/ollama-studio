@@ -2,7 +2,7 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** Phase 0 Bootstrap Complete — see [docs/SPEC.md](docs/SPEC.md) for the full v1.0 specification and roadmap.
+> **Status:** Phase 1 Complete (Ollama Model Library, Discovery, Hardware Fit & Unified Providers) — see [docs/SPEC.md](docs/SPEC.md) for the full v1.0 specification and roadmap.
 
 ## Key Features (v1.0 Roadmap)
 

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import {
   Bot,
   Compass,
+  Download,
   HardDrive,
   MessageSquare,
   Moon,
@@ -13,8 +14,12 @@ import {
   Sun
 } from 'lucide-react';
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
+import type { HardwareInfo, PullJob, RunningOllamaModel } from '@shared/types/ollama';
+import type { InferenceModel } from '@shared/types/providers';
 import { cn } from '@renderer/lib/cn';
+import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { UnifiedModelPicker } from './UnifiedModelPicker';
 
 interface NavItem {
   id: NavigationTab;
@@ -32,9 +37,15 @@ const PRIMARY_NAV: NavItem[] = [
 
 interface AppShellProps {
   runtimeInfo?: AppRuntimeInfo;
+  hardwareInfo?: HardwareInfo;
   pingResult?: OllamaPingResult;
+  runningModels: RunningOllamaModel[];
+  allModels: InferenceModel[];
+  isLoadingModels: boolean;
   isPinging: boolean;
+  pullJobs: PullJob[];
   onRefreshPing: () => void;
+  onRefreshModels: () => void;
   leftSidebarContent: React.ReactNode;
   mainContent: React.ReactNode;
   rightSidebarContent: React.ReactNode;
@@ -42,9 +53,15 @@ interface AppShellProps {
 
 export function AppShell({
   runtimeInfo,
+  hardwareInfo,
   pingResult,
+  runningModels,
+  allModels,
+  isLoadingModels,
   isPinging,
+  pullJobs,
   onRefreshPing,
+  onRefreshModels,
   leftSidebarContent,
   mainContent,
   rightSidebarContent
@@ -56,6 +73,7 @@ export function AppShell({
     rightSidebarOpen,
     activeHostUrl,
     setActiveTab,
+    setLibrarySubTab,
     toggleTheme,
     toggleLeftSidebar,
     toggleRightSidebar
@@ -63,6 +81,10 @@ export function AppShell({
 
   const activeNavLabel =
     PRIMARY_NAV.find((item) => item.id === activeTab)?.label ?? 'Settings';
+
+  const activePull = pullJobs.find(
+    (j) => j.status === 'pulling' || j.status === 'verifying' || j.status === 'queued'
+  );
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -87,13 +109,16 @@ export function AppShell({
                   onClick={() => setActiveTab(item.id)}
                   title={item.label}
                   className={cn(
-                    'flex h-9 w-9 items-center justify-center rounded-md transition-colors',
+                    'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
                     isActive
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   <Icon className="h-4.5 w-4.5" />
+                  {item.id === 'library' && activePull && (
+                    <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
+                  )}
                 </button>
               );
             })}
@@ -161,10 +186,11 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-                <span>Unified Model Picker · Phase 1</span>
-              </div>
+              <UnifiedModelPicker
+                models={allModels}
+                isLoading={isLoadingModels}
+                onRefresh={onRefreshModels}
+              />
               <button
                 type="button"
                 onClick={toggleRightSidebar}
@@ -182,7 +208,7 @@ export function AppShell({
 
         {/* Collapsible Right Inspector */}
         {rightSidebarOpen && (
-          <aside className="flex w-72 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <aside className="flex w-76 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Inspector
@@ -197,7 +223,7 @@ export function AppShell({
 
       {/* Persistent Bottom Status Bar */}
       <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-3 text-[11px] text-[var(--text-secondary)]">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onRefreshPing}
@@ -212,7 +238,7 @@ export function AppShell({
                   : 'bg-[var(--warning)]'
               )}
             />
-            <span>
+            <span className="truncate">
               Ollama ({activeHostUrl}):{' '}
               {pingResult?.connected
                 ? `v${pingResult.version} (${pingResult.latencyMs}ms)`
@@ -224,10 +250,47 @@ export function AppShell({
           </button>
 
           <span className="text-[var(--border-strong)]">|</span>
-          <span>Proxy: Off</span>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('library');
+              setLibrarySubTab('running');
+            }}
+            className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
+          >
+            Loaded: {runningModels.length}
+          </button>
+
+          {activePull && (
+            <>
+              <span className="text-[var(--border-strong)]">|</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('library');
+                  setLibrarySubTab('pulls');
+                }}
+                className="flex items-center gap-1.5 rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]"
+              >
+                <Download className="h-3 w-3 animate-bounce" />
+                <span className="max-w-44 truncate">
+                  {activePull.modelRef} ({activePull.percent}%)
+                </span>
+              </button>
+            </>
+          )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
+          {hardwareInfo && (
+            <span className="hidden text-[var(--text-muted)] sm:inline">
+              {hardwareInfo.totalVramBytes > 0
+                ? `${formatBytes(hardwareInfo.totalVramBytes)} VRAM · `
+                : ''}
+              {formatBytes(hardwareInfo.ramTotalBytes)} RAM
+            </span>
+          )}
           <span
             className={cn(
               'rounded px-1.5 py-0.5 text-[10px] font-medium',
