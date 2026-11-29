@@ -73,4 +73,18 @@ describe('SQLite ChatStore', () => {
     };
     expect(json.messages).toHaveLength(2);
   });
+
+  it('backfills legacy "(Branch)" sessions created without parent_session_id', () => {
+    store = new ChatStore(':memory:');
+    const parent = store.createSession({ title: 'Legacy Chat' });
+    const legacyBranch = store.createSession({ title: 'Legacy Chat (Branch)' });
+    expect(legacyBranch.parentSessionId).toBeNull();
+
+    // Re-running initSchema simulates app startup migration
+    (store as unknown as { initSchema: () => void }).initSchema();
+
+    const migrated = store.getSession(legacyBranch.id);
+    expect(migrated?.parentSessionId).toBe(parent.id);
+    expect(migrated?.parentSessionTitle).toBe('Legacy Chat');
+  });
 });

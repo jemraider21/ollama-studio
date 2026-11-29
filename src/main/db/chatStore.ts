@@ -159,6 +159,39 @@ export class ChatStore {
     if (!columnNames.has('branch_from_message_id')) {
       this.db.exec(`ALTER TABLE chat_sessions ADD COLUMN branch_from_message_id TEXT;`);
     }
+
+    // Backfill legacy "(Branch)" sessions created before parent_session_id existed
+    const legacyBranches = this.db
+      .prepare(
+        `
+        SELECT id, title, created_at
+        FROM chat_sessions
+        WHERE parent_session_id IS NULL
+          AND branch_from_message_id IS NULL
+          AND title LIKE '% (Branch)'
+      `
+      )
+      .all() as unknown as Array<{ id: string; title: string; created_at: string }>;
+
+    for (const branch of legacyBranches) {
+      const parentTitle = branch.title.slice(0, -' (Branch)'.length);
+      const parent = this.db
+        .prepare(
+          `
+          SELECT id FROM chat_sessions
+          WHERE title = ? AND id != ?
+          ORDER BY created_at ASC
+          LIMIT 1
+        `
+        )
+        .get(parentTitle, branch.id) as unknown as { id: string } | undefined;
+
+      if (parent) {
+        this.db
+          .prepare(`UPDATE chat_sessions SET parent_session_id = ? WHERE id = ?`)
+          .run(parent.id, branch.id);
+      }
+    }
   }
 
   close(): void {
