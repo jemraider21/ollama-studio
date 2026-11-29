@@ -3,7 +3,7 @@ import type { ChatStreamEvent } from '@shared/types/chat';
 import type { PtyStreamEvent } from '@shared/types/harnesses';
 import type { OllamaStudioApi } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
-import type { TrafficLogEntry } from '@shared/types/server';
+import type { ActivityStreamState, TrafficLogEntry } from '@shared/types/server';
 
 const api: OllamaStudioApi = {
   getRuntimeInfo: () => ipcRenderer.invoke('app:getRuntimeInfo'),
@@ -139,7 +139,20 @@ const api: OllamaStudioApi = {
   getDaemonState: () => ipcRenderer.invoke('daemon:getState'),
   saveDaemonConfig: (patch) => ipcRenderer.invoke('daemon:saveConfig', patch),
   startManagedOllama: () => ipcRenderer.invoke('daemon:startManaged'),
-  stopManagedOllama: () => ipcRenderer.invoke('daemon:stopManaged')
+  stopManagedOllama: () => ipcRenderer.invoke('daemon:stopManaged'),
+
+  getActivityState: () => ipcRenderer.invoke('activity:getState'),
+  clearActivityLogs: () => ipcRenderer.invoke('activity:clear'),
+  setSystemOllamaTail: (enabled) => ipcRenderer.invoke('activity:setSystemTail', enabled),
+  onActivityUpdated: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: ActivityStreamState) => {
+      callback(state);
+    };
+    ipcRenderer.on('activity:updated', handler);
+    return () => {
+      ipcRenderer.removeListener('activity:updated', handler);
+    };
+  }
 };
 
 contextBridge.exposeInMainWorld('ollamaStudio', api);

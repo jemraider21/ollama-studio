@@ -35,11 +35,19 @@ export class OllamaDaemonManager {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private recentLogs: string[] = [];
   private readonly configPath: string;
+  private readonly logListeners = new Set<(line: string) => void>();
 
   constructor(configDir?: string) {
     const dir = configDir ?? resolveXdgPaths().configDir;
     this.configPath = join(dir, 'daemon.json');
     this.config = this.loadConfig();
+  }
+
+  subscribeLogs(listener: (line: string) => void): () => void {
+    this.logListeners.add(listener);
+    return () => {
+      this.logListeners.delete(listener);
+    };
   }
 
   private loadConfig(): OllamaDaemonConfig {
@@ -81,6 +89,11 @@ export class OllamaDaemonManager {
     this.recentLogs.push(...lines);
     if (this.recentLogs.length > MAX_LOG_LINES) {
       this.recentLogs = this.recentLogs.slice(-MAX_LOG_LINES);
+    }
+    for (const line of lines) {
+      for (const listener of this.logListeners) {
+        listener(line);
+      }
     }
   }
 

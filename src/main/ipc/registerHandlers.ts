@@ -21,6 +21,7 @@ import type {
 } from '@shared/types/ollama';
 import type { ModelSearchQuery, SaveProviderInput } from '@shared/types/providers';
 import type {
+  ActivityStreamState,
   OllamaDaemonConfig,
   ProxyConfig,
   TrafficLogEntry
@@ -62,6 +63,7 @@ import { detectLocalOllama, startLocalOllama } from '../ollama/discovery';
 import { PullQueueManager } from '../ollama/pullQueue';
 import { ProviderRegistry } from '../providers/registry';
 import { InspectingProxyServer } from '../proxy/inspectingProxy';
+import { ActivityLogger, inferOllamaLogLevel } from '../server/activityLogger';
 import { ConfigStore } from '../storage/configStore';
 import { SecretStore } from '../storage/secretStore';
 
@@ -86,15 +88,83 @@ export function registerIpcHandlers(): void {
   const ptyManager = new PtySessionManager();
   const inspectingProxy = new InspectingProxyServer();
   const daemonManager = new OllamaDaemonManager();
+  const activityLogger = new ActivityLogger();
+
+  activityLogger.log({
+    category: 'ollama',
+    level: 'info',
+    message: 'Ollama Studio runtime ready — model, chat, proxy, and harness activity will stream here.'
+  });
 
   app.on('before-quit', () => {
     ptyManager.killAll();
+    activityLogger.dispose();
     void inspectingProxy.stop();
     void daemonManager.stopManaged();
   });
 
+  // Broadcast live activity logs to all renderer windows
+  activityLogger.subscribe((state: ActivityStreamState) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('activity:updated', state);
+      }
+    }
+  });
+
+  // Mirror Studio-managed Ollama daemon stdout/stderr into live activity stream
+  daemonManager.subscribeLogs((line) => {
+    activityLogger.log({
+      category: 'ollama',
+      level: inferOllamaLogLevel(line),
+      message: line
+    });
+  });
+
+  // Track proxy request status transitions so each request logs cleanly on start and finish
+  const seenProxyStatus = new Map<string, TrafficLogEntry['status']>();
+
   // Broadcast live traffic logs to all renderer windows
   inspectingProxy.subscribe((logs: TrafficLogEntry[]) => {
+    for (const entry of logs) {
+      const prev = seenProxyStatus.get(entry.id);
+      if (prev === entry.status) continue;
+      seenProxyStatus.set(entry.id, entry.status);
+      if (entry.status === 'in-flight') {
+        activityLogger.log({
+          category: 'proxy',
+          level: 'info',
+          model: entry.model,
+          message: `→ ${entry.method} ${entry.path}${entry.model ? ` (${entry.model})` : ''}`
+        });
+      } else if (entry.status === 'completed') {
+        const tokPart =
+          entry.promptTokens !== null || entry.completionTokens !== null
+            ? ` · ${entry.promptTokens ?? 0}→${entry.completionTokens ?? 0} tok`
+            : '';
+        const ttftPart = entry.ttftMs !== null ? ` · TTFT ${entry.ttftMs}ms` : '';
+        activityLogger.log({
+          category: 'proxy',
+          level: 'success',
+          model: entry.model,
+          message: `← ${entry.statusCode ?? 200} ${entry.method} ${entry.path} in ${entry.latencyMs ?? 0}ms${ttftPart}${tokPart}`
+        });
+      } else if (entry.status === 'error') {
+        activityLogger.log({
+          category: 'proxy',
+          level: 'error',
+          model: entry.model,
+          message: `✕ ${entry.statusCode ?? 'ERR'} ${entry.method} ${entry.path}: ${entry.error ?? 'Upstream error'}`
+        });
+      }
+    }
+    if (seenProxyStatus.size > 400) {
+      const activeIds = new Set(logs.map((l) => l.id));
+      for (const id of seenProxyStatus.keys()) {
+        if (!activeIds.has(id)) seenProxyStatus.delete(id);
+      }
+    }
+
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send('proxy:trafficUpdated', logs);
@@ -208,6 +278,30 @@ export function registerIpcHandlers(): void {
 
   // Broadcast live chat stream deltas/events to all renderer windows
   chatStreamManager.subscribe((event: ChatStreamEvent) => {
+    if (event.type === 'done' && event.metrics) {
+      const m = event.metrics;
+      activityLogger.log({
+        category: 'chat',
+        level: 'success',
+        model: m.modelId ?? null,
+        message: `Chat completed (${m.modelId ?? 'model'}): ${m.promptTokens ?? 0}→${m.completionTokens ?? 0} tok · ${m.tokensPerSec ?? 0} tok/s · TTFT ${m.ttftMs ?? 0}ms · ${m.totalDurationMs ?? 0}ms`
+      });
+    } else if (event.type === 'error') {
+      activityLogger.log({
+        category: 'chat',
+        level: 'error',
+        model: event.metrics?.modelId ?? null,
+        message: `Chat error: ${event.error ?? 'Stream failed'}`
+      });
+    } else if (event.type === 'aborted') {
+      activityLogger.log({
+        category: 'chat',
+        level: 'warn',
+        model: event.metrics?.modelId ?? null,
+        message: `Chat generation stopped by user (${event.metrics?.modelId ?? 'model'})`
+      });
+    }
+
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send('chat:streamEvent', event);
@@ -283,23 +377,106 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'ollama:loadModel',
-    (_event, modelName: string, hostUrl?: string) =>
-      loadOllamaModelDefault(modelName, hostUrl, findHostHeaders(hostUrl))
+    async (_event, modelName: string, hostUrl?: string) => {
+      const started = performance.now();
+      activityLogger.log({
+        category: 'model',
+        level: 'info',
+        model: modelName,
+        message: `Loading "${modelName}" into memory with default parameters...`
+      });
+      try {
+        await loadOllamaModelDefault(modelName, hostUrl, findHostHeaders(hostUrl));
+        activityLogger.log({
+          category: 'model',
+          level: 'success',
+          model: modelName,
+          message: `Loaded "${modelName}" into memory in ${Math.round(performance.now() - started)}ms`
+        });
+      } catch (err) {
+        activityLogger.log({
+          category: 'model',
+          level: 'error',
+          model: modelName,
+          message: `Failed to load "${modelName}": ${err instanceof Error ? err.message : 'Unknown error'}`
+        });
+        throw err;
+      }
+    }
   );
 
   ipcMain.handle(
     'ollama:unloadModel',
-    (_event, modelName: string, hostUrl?: string) =>
-      unloadOllamaModel(modelName, hostUrl, findHostHeaders(hostUrl))
+    async (_event, modelName: string, hostUrl?: string) => {
+      activityLogger.log({
+        category: 'model',
+        level: 'info',
+        model: modelName,
+        message: `Ejecting "${modelName}" from VRAM/RAM...`
+      });
+      await unloadOllamaModel(modelName, hostUrl, findHostHeaders(hostUrl));
+      activityLogger.log({
+        category: 'model',
+        level: 'success',
+        model: modelName,
+        message: `Ejected "${modelName}" from memory`
+      });
+    }
   );
 
-  ipcMain.handle('ollama:loadTunedModel', (_event, input: LoadTunedModelInput) =>
-    loadOllamaModelWithTuning(input, findHostHeaders(input.hostUrl))
-  );
+  ipcMain.handle('ollama:loadTunedModel', async (_event, input: LoadTunedModelInput) => {
+    const started = performance.now();
+    activityLogger.log({
+      category: 'model',
+      level: 'info',
+      model: input.modelName,
+      message: `Reloading "${input.modelName}" (num_ctx=${input.tuning.numCtx}, keep_alive=${input.tuning.keepAlive}${input.tuning.numGpu !== null && input.tuning.numGpu !== undefined ? `, num_gpu=${input.tuning.numGpu}` : ''})...`
+    });
+    try {
+      await loadOllamaModelWithTuning(input, findHostHeaders(input.hostUrl));
+      activityLogger.log({
+        category: 'model',
+        level: 'success',
+        model: input.modelName,
+        message: `Reloaded "${input.modelName}" at ${input.tuning.numCtx.toLocaleString()} ctx in ${Math.round(performance.now() - started)}ms`
+      });
+    } catch (err) {
+      activityLogger.log({
+        category: 'model',
+        level: 'error',
+        model: input.modelName,
+        message: `Failed to reload "${input.modelName}": ${err instanceof Error ? err.message : 'Unknown error'}`
+      });
+      throw err;
+    }
+  });
 
-  ipcMain.handle('ollama:createTunedModel', (_event, input: CreateTunedModelInput) =>
-    createTunedOllamaModel(input, findHostHeaders(input.hostUrl))
-  );
+  ipcMain.handle('ollama:createTunedModel', async (_event, input: CreateTunedModelInput) => {
+    activityLogger.log({
+      category: 'model',
+      level: 'info',
+      model: input.newModelName,
+      message: `Creating zero-copy tuned variant "${input.newModelName}" from "${input.baseModel}" (num_ctx=${input.tuning.numCtx})...`
+    });
+    try {
+      const res = await createTunedOllamaModel(input, findHostHeaders(input.hostUrl));
+      activityLogger.log({
+        category: 'model',
+        level: 'success',
+        model: res.modelName,
+        message: `Created tuned variant "${res.modelName}" (baked PARAMETER num_ctx ${input.tuning.numCtx})`
+      });
+      return res;
+    } catch (err) {
+      activityLogger.log({
+        category: 'model',
+        level: 'error',
+        model: input.newModelName,
+        message: `Failed to create tuned variant "${input.newModelName}": ${err instanceof Error ? err.message : 'Unknown error'}`
+      });
+      throw err;
+    }
+  });
 
   ipcMain.handle(
     'ollama:deleteModel',
@@ -411,9 +588,15 @@ export function registerIpcHandlers(): void {
       chatStore.exportSession(sessionId, format)
   );
 
-  ipcMain.handle('chat:sendMessage', (_event, input: SendChatMessageInput) =>
-    chatStreamManager.sendMessage(input)
-  );
+  ipcMain.handle('chat:sendMessage', (_event, input: SendChatMessageInput) => {
+    activityLogger.log({
+      category: 'chat',
+      level: 'info',
+      model: input.modelId,
+      message: `Sending chat prompt to "${input.modelId}" (${input.providerId})`
+    });
+    return chatStreamManager.sendMessage(input);
+  });
 
   ipcMain.handle('chat:stopStream', (_event, streamId: string) => {
     chatStreamManager.stopStream(streamId);
@@ -517,6 +700,13 @@ export function registerIpcHandlers(): void {
       });
     }
 
+    activityLogger.log({
+      category: 'harness',
+      level: 'info',
+      model: input.modelId || null,
+      message: `Launching ${harness.name} in ${ctx.projectDir}${input.modelId ? ` with "${input.modelId}"` : ''}${ctx.modelTuning?.numCtx ? ` (${ctx.modelTuning.numCtx.toLocaleString()} ctx)` : ''}`
+    });
+
     return ptyManager.launch({
       projectId: input.projectId,
       harnessId: harness.id,
@@ -578,4 +768,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('daemon:startManaged', () => daemonManager.startManaged());
 
   ipcMain.handle('daemon:stopManaged', () => daemonManager.stopManaged());
+
+  ipcMain.handle('activity:getState', () => activityLogger.getState());
+  ipcMain.handle('activity:clear', () => activityLogger.clear());
+  ipcMain.handle('activity:setSystemTail', (_event, enabled: boolean) =>
+    enabled
+      ? activityLogger.startSystemOllamaTail()
+      : activityLogger.stopSystemOllamaTail()
+  );
 }

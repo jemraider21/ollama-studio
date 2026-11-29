@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Loader2,
   Play,
@@ -12,6 +14,7 @@ import {
   Server,
   Sliders,
   Square,
+  Terminal,
   Trash2,
   Zap
 } from 'lucide-react';
@@ -33,6 +36,7 @@ import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { ModelActivityConsole } from './ModelActivityConsole';
 
 interface ServerViewProps {
   pingResult?: OllamaPingResult;
@@ -89,6 +93,13 @@ export function ServerView({
   const activeHostUrl = useAppStore((s) => s.activeHostUrl);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
+  const activityState = useAppStore((s) => s.activityState);
+
+  // Collapsible section toggles + per-model pill shrink/expand state
+  const [loadedSectionOpen, setLoadedSectionOpen] = useState(true);
+  const [loadModelsSectionOpen, setLoadModelsSectionOpen] = useState(true);
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(true);
+  const [shrunkLoadedModels, setShrunkLoadedModels] = useState<Record<string, boolean>>({});
 
   // Loaded & tuning state
   const [tuningModelName, setTuningModelName] = useState<string | null>(null);
@@ -185,6 +196,24 @@ export function ServerView({
       )
     : 3;
 
+  const totalLoadedVramBytes = useMemo(
+    () => runningModels.reduce((sum, item) => sum + item.size_vram, 0),
+    [runningModels]
+  );
+
+  const allLoadedShrunk =
+    runningModels.length > 0 &&
+    runningModels.every((m) => Boolean(shrunkLoadedModels[m.name]));
+
+  const toggleAllLoadedPills = () => {
+    const nextShrunk = !allLoadedShrunk;
+    const nextMap: Record<string, boolean> = {};
+    for (const item of runningModels) {
+      nextMap[item.name] = nextShrunk;
+    }
+    setShrunkLoadedModels(nextMap);
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       {/* Sub-tab Switcher */}
@@ -202,6 +231,19 @@ export function ServerView({
           >
             <Zap className="h-3.5 w-3.5" />
             Loaded Models & Tuning ({runningModels.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setServerSubTab('activity')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              serverSubTab === 'activity'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            Model Activity ({activityState.entries.length})
           </button>
           <button
             type="button"
@@ -244,290 +286,436 @@ export function ServerView({
       {/* Sub-tab 0: Dedicated Loaded Models & Model Tuning Hub */}
       {serverSubTab === 'loaded' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Loaded Models in Memory (<code className="font-mono text-xs">/api/ps</code>)
-              </h2>
-              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                Tune context length, GPU offload, keep-alive, or save zero-copy tuned aliases
-                used across Chat Playground, OpenCode, Hermes, and external clients.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onRefreshModels}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
-            </button>
-          </div>
+          {/* Collapsible Section 1: Loaded Models in Memory */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setLoadedSectionOpen((prev) => !prev)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                {loadedSectionOpen ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                )}
+                <Zap className="h-4 w-4 shrink-0 text-emerald-400" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                      Loaded Models in Memory
+                    </h2>
+                    <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                      {runningModels.length} loaded
+                    </span>
+                    {totalLoadedVramBytes > 0 && (
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                        {formatBytes(totalLoadedVramBytes)} VRAM
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
 
-          {runningModels.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)] p-8 text-center">
-              <Zap className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
-              <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">
-                No models are currently loaded in VRAM/RAM
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Pre-load and tune any installed Ollama model below, or send a request from
-                Chat / Harnesses.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {runningModels.map((item) => {
-                const vramPct =
-                  item.size > 0
-                    ? Math.min(100, Math.round((item.size_vram / item.size) * 100))
-                    : 0;
-                const isTuning =
-                  tuningModelName === item.name ||
-                  (tuningModelName === null && runningModels.length === 1);
-
-                return (
-                  <div
-                    key={item.name}
-                    className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4"
+              <div className="flex items-center gap-1.5">
+                {loadedSectionOpen && runningModels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleAllLoadedPills}
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                            {item.name}
-                          </span>
-                          {item.context_length ? (
-                            <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
-                              {item.context_length.toLocaleString()} ctx
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                          Total: {formatBytes(item.size)} · VRAM:{' '}
-                          {formatBytes(item.size_vram)} ({vramPct}% GPU / {100 - vramPct}%
-                          CPU)
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {(() => {
-                          const isSelected =
-                            selectedModel?.providerId === `ollama-host:${activeHostId}` &&
-                            selectedModel?.id === item.name;
-                          return (
+                    {allLoadedShrunk ? 'Expand All' : 'Shrink All'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onRefreshModels}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {loadedSectionOpen && (
+              <div className="border-t border-[var(--border-subtle)] p-4">
+                {runningModels.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)]/40 p-6 text-center">
+                    <Zap className="mx-auto h-6 w-6 text-[var(--text-muted)]" />
+                    <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">
+                      No models are currently loaded in VRAM/RAM
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      Expand <strong>Load &amp; Tune Models</strong> below to load a model
+                      with defaults or tune its context length.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {runningModels.map((item) => {
+                      const vramPct =
+                        item.size > 0
+                          ? Math.min(100, Math.round((item.size_vram / item.size) * 100))
+                          : 0;
+                      const isShrunk = Boolean(shrunkLoadedModels[item.name]);
+                      const isTuning = tuningModelName === item.name;
+                      const isSelected =
+                        selectedModel?.providerId === `ollama-host:${activeHostId}` &&
+                        selectedModel?.id === item.name;
+
+                      return (
+                        <div
+                          key={item.name}
+                          className={cn(
+                            'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 transition-colors',
+                            isShrunk ? 'px-3 py-2' : 'space-y-3 p-3.5'
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() =>
-                                setSelectedModel({
-                                  id: item.name,
-                                  providerId: `ollama-host:${activeHostId}`,
-                                  providerName: 'Local Ollama',
-                                  providerType: 'ollama-host',
-                                  displayName: item.name,
-                                  isLocal: true,
-                                  capabilities: [],
-                                  sizeBytes: item.size,
-                                  contextLength: item.context_length,
-                                  hostId: activeHostId
-                                })
+                                setShrunkLoadedModels((prev) => ({
+                                  ...prev,
+                                  [item.name]: !prev[item.name]
+                                }))
                               }
-                              className={cn(
-                                'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
-                                isSelected
-                                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
-                                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-emerald-500/40 hover:text-emerald-400'
-                              )}
+                              title={isShrunk ? 'Expand model details' : 'Shrink to compact pill'}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
                             >
-                              {isSelected ? (
-                                <>
-                                  <Check className="h-3.5 w-3.5" />
-                                  Active Model
-                                </>
+                              {isShrunk ? (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                               ) : (
-                                'Use Model'
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                               )}
+                              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="truncate font-mono text-xs font-semibold text-[var(--text-primary)]">
+                                    {item.name}
+                                  </span>
+                                  {item.context_length ? (
+                                    <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
+                                      {item.context_length.toLocaleString()} ctx
+                                    </span>
+                                  ) : null}
+                                  {isShrunk && (
+                                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                                      {formatBytes(item.size_vram)} VRAM · {vramPct}% GPU
+                                    </span>
+                                  )}
+                                </div>
+                                {!isShrunk && (
+                                  <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                                    Total: {formatBytes(item.size)} · VRAM:{' '}
+                                    {formatBytes(item.size_vram)} ({vramPct}% GPU /{' '}
+                                    {100 - vramPct}% CPU)
+                                  </div>
+                                )}
+                              </div>
                             </button>
-                          );
-                        })()}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTuningModelName(isTuning ? '__none__' : item.name)
-                          }
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
-                            isTuning
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedModel({
+                                    id: item.name,
+                                    providerId: `ollama-host:${activeHostId}`,
+                                    providerName: 'Local Ollama',
+                                    providerType: 'ollama-host',
+                                    displayName: item.name,
+                                    isLocal: true,
+                                    capabilities: [],
+                                    sizeBytes: item.size,
+                                    contextLength: item.context_length,
+                                    hostId: activeHostId
+                                  })
+                                }
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors',
+                                  isSelected
+                                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-emerald-500/40 hover:text-emerald-400'
+                                )}
+                              >
+                                {isSelected ? (
+                                  <>
+                                    <Check className="h-3 w-3" />
+                                    Active
+                                  </>
+                                ) : (
+                                  'Use'
+                                )}
+                              </button>
+                              {!isShrunk && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTuningModelName(isTuning ? null : item.name)
+                                  }
+                                  className={cn(
+                                    'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors',
+                                    isTuning
+                                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                                  )}
+                                >
+                                  <Sliders className="h-3 w-3" />
+                                  {isTuning ? 'Hide Tuning' : 'Tune'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={busyUnload === item.name}
+                                onClick={async () => {
+                                  setBusyUnload(item.name);
+                                  try {
+                                    await onUnloadModel(item.name);
+                                  } finally {
+                                    setBusyUnload(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-50"
+                              >
+                                <Power className="h-3 w-3" />
+                                {busyUnload === item.name ? 'Ejecting...' : 'Eject'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {!isShrunk && (
+                            <>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-panel)]">
+                                <div
+                                  className="h-full bg-emerald-500 transition-all"
+                                  style={{ width: `${vramPct}%` }}
+                                />
+                              </div>
+
+                              {isTuning && (
+                                <ModelTuningPanel
+                                  modelName={item.name}
+                                  hostUrl={activeHostUrl}
+                                  initialTuning={{
+                                    numCtx: item.context_length ?? 4096,
+                                    keepAlive: '15m'
+                                  }}
+                                  onReloaded={onRefreshModels}
+                                  onAliasCreated={(newModelName) => {
+                                    onRefreshModels();
+                                    setSelectedModel({
+                                      id: newModelName,
+                                      providerId: `ollama-host:${activeHostId}`,
+                                      providerName: 'Local Ollama',
+                                      providerType: 'ollama-host',
+                                      displayName: newModelName,
+                                      isLocal: true,
+                                      capabilities: [],
+                                      hostId: activeHostId
+                                    });
+                                  }}
+                                />
+                              )}
+                            </>
                           )}
-                        >
-                          <Sliders className="h-3.5 w-3.5" />
-                          {isTuning ? 'Hide Tuning' : 'Tune Context / VRAM'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyUnload === item.name}
-                          onClick={async () => {
-                            setBusyUnload(item.name);
-                            try {
-                              await onUnloadModel(item.name);
-                            } finally {
-                              setBusyUnload(null);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-50"
-                        >
-                          <Power className="h-3.5 w-3.5" />
-                          {busyUnload === item.name ? 'Ejecting...' : 'Eject'}
-                        </button>
-                      </div>
-                    </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
-                      <div
-                        className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${vramPct}%` }}
-                      />
-                    </div>
-
-                    {isTuning && (
-                      <ModelTuningPanel
-                        modelName={item.name}
-                        hostUrl={activeHostUrl}
-                        initialTuning={{
-                          numCtx: item.context_length ?? 32768,
-                          keepAlive: '15m'
-                        }}
-                        onReloaded={onRefreshModels}
-                        onAliasCreated={(newModelName) => {
-                          onRefreshModels();
-                          setSelectedModel({
-                            id: newModelName,
-                            providerId: `ollama-host:${activeHostId}`,
-                            providerName: 'Local Ollama',
-                            providerType: 'ollama-host',
-                            displayName: newModelName,
-                            isLocal: true,
-                            capabilities: [],
-                            hostId: activeHostId
-                          });
-                        }}
-                      />
+          {/* Collapsible Section 2: Load & Tune Models */}
+          {installedModels.length > 0 && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setLoadModelsSectionOpen((prev) => !prev)}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  {loadModelsSectionOpen ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                  )}
+                  <Sliders className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                      Load &amp; Tune Models
+                    </h3>
+                    <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                      {installedModels.length} installed
+                    </span>
+                    {!loadModelsSectionOpen && preloadModelName && (
+                      <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                        · {preloadModelName}
+                      </span>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Pre-load & Tune Any Installed Model */}
-          {installedModels.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                    Load & Tune Any Installed Model
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                    Pick any local Ollama model to load into memory with its defaults, tune
-                    context length, or save a zero-copy tuned variant.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <select
-                    value={preloadModelName}
-                    onChange={(e) => {
-                      setPreloadModelName(e.target.value);
-                      setQuickLoadNotice(null);
-                    }}
-                    className="max-w-sm rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-                  >
-                    {installedModels.map((m) => (
-                      <option key={m.name} value={m.name}>
-                        {m.name} ({formatBytes(m.size)})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!preloadModelName || busyQuickLoad}
-                    onClick={async () => {
-                      if (!preloadModelName) return;
-                      setBusyQuickLoad(true);
-                      setQuickLoadNotice(null);
-                      try {
-                        await onLoadModel(preloadModelName);
-                        setQuickLoadNotice({
-                          kind: 'ok',
-                          text: `Loaded "${preloadModelName}" into memory with its default parameters.`
-                        });
-                      } catch (err) {
-                        setQuickLoadNotice({
-                          kind: 'err',
-                          text:
-                            err instanceof Error
-                              ? err.message
-                              : 'Failed to load model into memory'
-                        });
-                      } finally {
-                        setBusyQuickLoad(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-emerald-500/50 hover:text-emerald-400 disabled:opacity-40"
-                  >
-                    {busyQuickLoad ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
-                    {busyQuickLoad ? 'Loading...' : 'Load with Defaults'}
-                  </button>
-                </div>
+                </button>
               </div>
 
-              {quickLoadNotice && (
-                <div
-                  className={cn(
-                    'rounded-md border px-2.5 py-1.5 text-[11px]',
-                    quickLoadNotice.kind === 'ok'
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-                      : 'border-red-500/30 bg-red-500/10 text-red-400'
-                  )}
-                >
-                  {quickLoadNotice.text}
-                </div>
-              )}
+              {loadModelsSectionOpen && (
+                <div className="space-y-3 border-t border-[var(--border-subtle)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Pick any local Ollama model to load with its defaults, tune context
+                      length, or save a zero-copy tuned variant.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={preloadModelName}
+                        onChange={(e) => {
+                          setPreloadModelName(e.target.value);
+                          setQuickLoadNotice(null);
+                        }}
+                        className="max-w-sm rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                      >
+                        {installedModels.map((m) => (
+                          <option key={m.name} value={m.name}>
+                            {m.name} ({formatBytes(m.size)})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!preloadModelName || busyQuickLoad}
+                        onClick={async () => {
+                          if (!preloadModelName) return;
+                          setBusyQuickLoad(true);
+                          setQuickLoadNotice(null);
+                          try {
+                            await onLoadModel(preloadModelName);
+                            setQuickLoadNotice({
+                              kind: 'ok',
+                              text: `Loaded "${preloadModelName}" into memory with its default parameters.`
+                            });
+                          } catch (err) {
+                            setQuickLoadNotice({
+                              kind: 'err',
+                              text:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to load model into memory'
+                            });
+                          } finally {
+                            setBusyQuickLoad(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-emerald-500/50 hover:text-emerald-400 disabled:opacity-40"
+                      >
+                        {busyQuickLoad ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5 text-emerald-400" />
+                        )}
+                        {busyQuickLoad ? 'Loading...' : 'Load with Defaults'}
+                      </button>
+                    </div>
+                  </div>
 
-              {preloadModelName && (
-                <ModelTuningPanel
-                  key={preloadModelName}
-                  modelName={preloadModelName}
-                  hostUrl={activeHostUrl}
-                  initialTuning={(() => {
-                    const running = runningModels.find((r) => r.name === preloadModelName);
-                    return running?.context_length
-                      ? { numCtx: running.context_length, keepAlive: '15m' }
-                      : undefined;
-                  })()}
-                  onReloaded={onRefreshModels}
-                  onAliasCreated={(newModelName) => {
-                    onRefreshModels();
-                    setPreloadModelName(newModelName);
-                    setSelectedModel({
-                      id: newModelName,
-                      providerId: `ollama-host:${activeHostId}`,
-                      providerName: 'Local Ollama',
-                      providerType: 'ollama-host',
-                      displayName: newModelName,
-                      isLocal: true,
-                      capabilities: [],
-                      hostId: activeHostId
-                    });
-                  }}
-                />
+                  {quickLoadNotice && (
+                    <div
+                      className={cn(
+                        'rounded-md border px-2.5 py-1.5 text-[11px]',
+                        quickLoadNotice.kind === 'ok'
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                          : 'border-red-500/30 bg-red-500/10 text-red-400'
+                      )}
+                    >
+                      {quickLoadNotice.text}
+                    </div>
+                  )}
+
+                  {preloadModelName && (
+                    <ModelTuningPanel
+                      key={preloadModelName}
+                      modelName={preloadModelName}
+                      hostUrl={activeHostUrl}
+                      initialTuning={(() => {
+                        const running = runningModels.find((r) => r.name === preloadModelName);
+                        return running?.context_length
+                          ? { numCtx: running.context_length, keepAlive: '15m' }
+                          : undefined;
+                      })()}
+                      onReloaded={onRefreshModels}
+                      onAliasCreated={(newModelName) => {
+                        onRefreshModels();
+                        setPreloadModelName(newModelName);
+                        setSelectedModel({
+                          id: newModelName,
+                          providerId: `ollama-host:${activeHostId}`,
+                          providerName: 'Local Ollama',
+                          providerType: 'ollama-host',
+                          displayName: newModelName,
+                          isLocal: true,
+                          capabilities: [],
+                          hostId: activeHostId
+                        });
+                      }}
+                    />
+                  )}
+                </div>
               )}
             </div>
           )}
+
+          {/* Collapsible Section 3: Live Model Activity Console */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <button
+              type="button"
+              onClick={() => setActivityDrawerOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+            >
+              <div className="flex items-center gap-2">
+                {activityDrawerOpen ? (
+                  <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
+                )}
+                <Terminal className="h-4 w-4 text-[var(--accent)]" />
+                <span className="text-sm font-semibold text-[var(--text-primary)]">
+                  Live Model Activity
+                </span>
+                <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                  {activityState.entries.length} events
+                </span>
+              </div>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {activityDrawerOpen ? 'Collapse' : 'Expand'}
+              </span>
+            </button>
+
+            {activityDrawerOpen && (
+              <div className="border-t border-[var(--border-subtle)] p-4">
+                <ModelActivityConsole
+                  compact
+                  onOpenFull={() => setServerSubTab('activity')}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sub-tab 1: Full-Size Live Model Activity Console */}
+      {serverSubTab === 'activity' && (
+        <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Live Model Activity &amp; Server Console
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Real-time printout of model loads, context tuning, Chat inference metrics,
+              proxied harness requests, and live Ollama server logs.
+            </p>
+          </div>
+          <ModelActivityConsole />
         </div>
       )}
 

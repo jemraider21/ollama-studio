@@ -108,6 +108,7 @@ export function LeftSidebarContent({
     serverSubTab,
     setServerSubTab,
     trafficLogs,
+    activityState,
     activeHostId,
     setActiveHost,
     setActiveTab
@@ -270,6 +271,11 @@ export function LeftSidebarContent({
               id: 'loaded' as const,
               label: 'Loaded Models & Tuning',
               badge: runningCount
+            },
+            {
+              id: 'activity' as const,
+              label: 'Model Activity',
+              badge: activityState.entries.length
             },
             { id: 'traffic' as const, label: 'Proxy & Traffic', badge: trafficLogs.length },
             { id: 'daemon' as const, label: 'Local Daemon & Tuning', badge: null }

@@ -3,11 +3,15 @@ import type { AgentActivityStatus, PtySessionInfo } from '@shared/types/harnesse
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
-import type { ProxyStatus, TrafficLogEntry } from '@shared/types/server';
+import type {
+  ActivityStreamState,
+  ProxyStatus,
+  TrafficLogEntry
+} from '@shared/types/server';
 
 export type LibrarySubTab = 'installed' | 'pulls';
 export type SettingsSubTab = 'providers' | 'hosts' | 'environment';
-export type ServerSubTab = 'loaded' | 'traffic' | 'daemon';
+export type ServerSubTab = 'loaded' | 'activity' | 'traffic' | 'daemon';
 
 export interface ActiveChatStreamState {
   streamId: string;
@@ -40,6 +44,7 @@ interface AppState {
   proxyStatus: ProxyStatus | null;
   trafficLogs: TrafficLogEntry[];
   selectedTrafficId: string | null;
+  activityState: ActivityStreamState;
   setActiveTab: (tab: NavigationTab) => void;
   toggleTheme: () => void;
   toggleLeftSidebar: () => void;
@@ -71,6 +76,7 @@ interface AppState {
   setProxyStatus: (status: ProxyStatus | null) => void;
   setTrafficLogs: (logs: TrafficLogEntry[]) => void;
   setSelectedTrafficId: (id: string | null) => void;
+  setActivityState: (state: ActivityStreamState) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -96,6 +102,11 @@ export const useAppStore = create<AppState>((set) => ({
   proxyStatus: null,
   trafficLogs: [],
   selectedTrafficId: null,
+  activityState: {
+    entries: [],
+    tailingSystemOllama: false,
+    systemTailError: null
+  },
   setActiveTab: (activeTab) => set({ activeTab }),
   toggleTheme: () =>
     set((state) => {
@@ -196,5 +207,6 @@ export const useAppStore = create<AppState>((set) => ({
   setServerSubTab: (serverSubTab) => set({ serverSubTab }),
   setProxyStatus: (proxyStatus) => set({ proxyStatus }),
   setTrafficLogs: (trafficLogs) => set({ trafficLogs }),
-  setSelectedTrafficId: (selectedTrafficId) => set({ selectedTrafficId })
+  setSelectedTrafficId: (selectedTrafficId) => set({ selectedTrafficId }),
+  setActivityState: (activityState) => set({ activityState })
 }));

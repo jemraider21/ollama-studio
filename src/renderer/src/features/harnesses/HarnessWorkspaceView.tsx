@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Briefcase,
   Check,
@@ -8,6 +8,7 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  GripVertical,
   Play,
   Plus,
   RefreshCw,
@@ -70,10 +71,15 @@ export function HarnessWorkspaceView({
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
 
-  // Split-pane terminal layout state
+  // Split-pane terminal layout & drag-and-drop state
   const [splitLayout, setSplitLayout] = useState<'single' | 'horizontal' | 'vertical'>('single');
   const [secondaryPtySessionId, setSecondaryPtySessionId] = useState<string | null>(null);
   const [focusedPane, setFocusedPane] = useState<'primary' | 'secondary'>('primary');
+  const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
+  const [dropZone, setDropZone] = useState<
+    'left' | 'right' | 'top' | 'bottom' | 'center' | null
+  >(null);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   // Project Config Sync Modal state
   const [configPreview, setConfigPreview] = useState<ProjectConfigPreview | null>(null);
@@ -206,6 +212,68 @@ export function HarnessWorkspaceView({
       setSplitLayout('horizontal');
     }
     setFocusedPane('secondary');
+  };
+
+  const computeDropZone = (
+    clientX: number,
+    clientY: number
+  ): 'left' | 'right' | 'top' | 'bottom' | 'center' => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return 'center';
+    const rx = (clientX - rect.left) / rect.width;
+    const ry = (clientY - rect.top) / rect.height;
+    if (rx < 0.3) return 'left';
+    if (rx > 0.7) return 'right';
+    if (ry < 0.3) return 'top';
+    if (ry > 0.7) return 'bottom';
+    return 'center';
+  };
+
+  const handleDropToZone = async (
+    sessionId: string,
+    zone: 'left' | 'right' | 'top' | 'bottom' | 'center'
+  ) => {
+    if (!projectSessions.some((s) => s.sessionId === sessionId)) return;
+
+    if (zone === 'center') {
+      if (splitLayout !== 'single' && sessionId === secondaryPtySessionId) {
+        setFocusedPane('secondary');
+      } else {
+        setActivePtySessionId(sessionId);
+        setFocusedPane('primary');
+      }
+      return;
+    }
+
+    const nextLayout: 'horizontal' | 'vertical' =
+      zone === 'left' || zone === 'right' ? 'horizontal' : 'vertical';
+    const otherSession =
+      (activePtySessionId && activePtySessionId !== sessionId
+        ? projectSessions.find((s) => s.sessionId === activePtySessionId)
+        : undefined) ??
+      (secondaryPtySessionId && secondaryPtySessionId !== sessionId
+        ? projectSessions.find((s) => s.sessionId === secondaryPtySessionId)
+        : undefined) ??
+      projectSessions.find((s) => s.sessionId !== sessionId);
+
+    setSplitLayout(nextLayout);
+
+    if (!otherSession) {
+      // Only 1 session exists: keep it in Pane 1 and open a fresh Project Shell in Pane 2
+      setActivePtySessionId(sessionId);
+      await handleLaunchHarness('shell', { targetPane: 'secondary' });
+      return;
+    }
+
+    if (zone === 'left' || zone === 'top') {
+      setActivePtySessionId(sessionId);
+      setSecondaryPtySessionId(otherSession.sessionId);
+      setFocusedPane('primary');
+    } else {
+      setActivePtySessionId(otherSession.sessionId);
+      setSecondaryPtySessionId(sessionId);
+      setFocusedPane('secondary');
+    }
   };
 
   const handleCloseTab = async (sessionId: string) => {
@@ -485,6 +553,17 @@ export function HarnessWorkspaceView({
               return (
                 <div
                   key={sess.sessionId}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/plain', sess.sessionId);
+                    e.dataTransfer.effectAllowed = 'move';
+                    setDraggingSessionId(sess.sessionId);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingSessionId(null);
+                    setDropZone(null);
+                  }}
+                  title="Click to focus · Drag onto terminal edges to create a split pane"
                   onClick={() => {
                     if (splitLayout !== 'single' && focusedPane === 'secondary') {
                       if (sess.sessionId === activePtySessionId) {
@@ -502,7 +581,8 @@ export function HarnessWorkspaceView({
                     }
                   }}
                   className={cn(
-                    'group flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
+                    'group flex cursor-grab items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors active:cursor-grabbing',
+                    draggingSessionId === sess.sessionId && 'opacity-50',
                     isPrimary
                       ? 'border-[var(--accent)]/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
                       : isSecondary
@@ -510,6 +590,7 @@ export function HarnessWorkspaceView({
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   )}
                 >
+                  <GripVertical className="h-3 w-3 shrink-0 text-[var(--text-muted)] opacity-50 group-hover:opacity-100" />
                   <AgentStatusDot
                     status={sess.activityStatus}
                     exitCode={sess.exitCode}
@@ -627,8 +708,56 @@ export function HarnessWorkspaceView({
         </div>
       )}
 
-      {/* Embedded Terminal Stage (Single or Split Panes) or Ready-to-Launch Card */}
-      <div className="relative min-h-0 flex-1 bg-[var(--bg-rail)]">
+      {/* Embedded Terminal Stage (Single or Split Panes + Drag-and-Drop Overlay) or Ready-to-Launch Card */}
+      <div ref={stageRef} className="relative min-h-0 flex-1 bg-[var(--bg-rail)]">
+        {/* Visual Drag-and-Drop Split-Zone Overlay (active only while dragging a tab/pane) */}
+        {draggingSessionId && projectSessions.length > 0 && (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              setDropZone(computeDropZone(e.clientX, e.clientY));
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDropZone(null);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const droppedId =
+                draggingSessionId || e.dataTransfer.getData('text/plain');
+              const zone = computeDropZone(e.clientX, e.clientY);
+              setDraggingSessionId(null);
+              setDropZone(null);
+              if (droppedId) {
+                void handleDropToZone(droppedId, zone);
+              }
+            }}
+            className="absolute inset-0 z-30 bg-black/20"
+          >
+            {dropZone && (
+              <div
+                className={cn(
+                  'pointer-events-none absolute flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--accent)] bg-[var(--accent)]/20 text-xs font-semibold text-white shadow-xl backdrop-blur-[1px] transition-all',
+                  dropZone === 'left' && 'inset-y-2 left-2 right-1/2 mr-1',
+                  dropZone === 'right' && 'inset-y-2 left-1/2 right-2 ml-1',
+                  dropZone === 'top' && 'inset-x-2 top-2 bottom-1/2 mb-1',
+                  dropZone === 'bottom' && 'inset-x-2 top-1/2 bottom-2 mt-1',
+                  dropZone === 'center' && 'inset-3'
+                )}
+              >
+                <span className="rounded-md bg-[var(--bg-panel)]/90 px-3 py-1.5 text-[var(--text-primary)] shadow">
+                  {dropZone === 'left' && 'Drop to Split Left'}
+                  {dropZone === 'right' && 'Drop to Split Right'}
+                  {dropZone === 'top' && 'Drop to Split Top'}
+                  {dropZone === 'bottom' && 'Drop to Split Bottom'}
+                  {dropZone === 'center' && 'Drop to Focus Main Pane'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
         {projectSessions.length === 0 ? (
           <div className="flex h-full items-center justify-center p-6">
             <div className="w-full max-w-xl space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
@@ -755,8 +884,22 @@ export function HarnessWorkspaceView({
                 focusedPane === 'primary' && 'ring-1 ring-inset ring-[var(--accent)]/40'
               )}
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px]">
+              <div
+                draggable={Boolean(activeTabSession)}
+                onDragStart={(e) => {
+                  if (!activeTabSession) return;
+                  e.dataTransfer.setData('text/plain', activeTabSession.sessionId);
+                  e.dataTransfer.effectAllowed = 'move';
+                  setDraggingSessionId(activeTabSession.sessionId);
+                }}
+                onDragEnd={() => {
+                  setDraggingSessionId(null);
+                  setDropZone(null);
+                }}
+                className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] active:cursor-grabbing"
+              >
                 <div className="flex min-w-0 items-center gap-1.5">
+                  <GripVertical className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
                   <span className="rounded bg-[var(--accent-soft)] px-1 py-0.2 font-mono text-[9px] font-semibold text-[var(--accent)]">
                     PANE 1
                   </span>
@@ -803,8 +946,22 @@ export function HarnessWorkspaceView({
                 focusedPane === 'secondary' && 'ring-1 ring-inset ring-emerald-500/40'
               )}
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px]">
+              <div
+                draggable={Boolean(secondaryPtySessionId)}
+                onDragStart={(e) => {
+                  if (!secondaryPtySessionId) return;
+                  e.dataTransfer.setData('text/plain', secondaryPtySessionId);
+                  e.dataTransfer.effectAllowed = 'move';
+                  setDraggingSessionId(secondaryPtySessionId);
+                }}
+                onDragEnd={() => {
+                  setDraggingSessionId(null);
+                  setDropZone(null);
+                }}
+                className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] active:cursor-grabbing"
+              >
                 <div className="flex min-w-0 items-center gap-1.5">
+                  <GripVertical className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
                   <span className="rounded bg-emerald-500/15 px-1 py-0.2 font-mono text-[9px] font-semibold text-emerald-400">
                     PANE 2
                   </span>

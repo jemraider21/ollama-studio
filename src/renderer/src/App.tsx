@@ -58,6 +58,7 @@ function StudioRoot() {
   const setProxyStatus = useAppStore((s) => s.setProxyStatus);
   const trafficLogs = useAppStore((s) => s.trafficLogs);
   const setTrafficLogs = useAppStore((s) => s.setTrafficLogs);
+  const setActivityState = useAppStore((s) => s.setActivityState);
 
   const [isStartingLocal, setIsStartingLocal] = useState(false);
   const [startMessage, setStartMessage] = useState<string | null>(null);
@@ -74,6 +75,15 @@ function StudioRoot() {
     });
     return unsubscribe;
   }, [setProxyStatus, setTrafficLogs]);
+
+  // Live Model Activity & Ollama server log subscription
+  useEffect(() => {
+    void window.ollamaStudio.getActivityState().then(setActivityState);
+    const unsubscribe = window.ollamaStudio.onActivityUpdated((state) => {
+      setActivityState(state);
+    });
+    return unsubscribe;
+  }, [setActivityState]);
 
   // Keep proxy upstream synced to active Ollama host
   useEffect(() => {

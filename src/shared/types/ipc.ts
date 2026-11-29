@@ -32,6 +32,7 @@ import type {
   RunningOllamaModel
 } from './ollama';
 import type {
+  ActivityStreamState,
   OllamaDaemonConfig,
   OllamaDaemonState,
   ProxyConfig,
@@ -195,4 +196,9 @@ export interface OllamaStudioApi {
   saveDaemonConfig: (patch: Partial<OllamaDaemonConfig>) => Promise<OllamaDaemonState>;
   startManagedOllama: () => Promise<{ started: boolean; message: string; state: OllamaDaemonState }>;
   stopManagedOllama: () => Promise<{ stopped: boolean; message: string; state: OllamaDaemonState }>;
+
+  getActivityState: () => Promise<ActivityStreamState>;
+  clearActivityLogs: () => Promise<ActivityStreamState>;
+  setSystemOllamaTail: (enabled: boolean) => Promise<ActivityStreamState>;
+  onActivityUpdated: (callback: (state: ActivityStreamState) => void) => () => void;
 }

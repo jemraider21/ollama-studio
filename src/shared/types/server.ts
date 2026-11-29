@@ -72,3 +72,22 @@ export interface OllamaDaemonState {
   config: OllamaDaemonConfig;
   recentLogs: string[];
 }
+
+export type ActivityCategory = 'model' | 'chat' | 'proxy' | 'harness' | 'ollama';
+export type ActivityLevel = 'info' | 'success' | 'warn' | 'error';
+
+export interface ActivityLogEntry {
+  id: string;
+  timestamp: string;
+  category: ActivityCategory;
+  level: ActivityLevel;
+  model?: string | null;
+  message: string;
+  detail?: string;
+}
+
+export interface ActivityStreamState {
+  entries: ActivityLogEntry[];
+  tailingSystemOllama: boolean;
+  systemTailError: string | null;
+}
