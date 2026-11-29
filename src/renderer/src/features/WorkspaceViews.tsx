@@ -53,6 +53,7 @@ interface LeftSidebarProps {
   projects: ProjectWorkspace[];
   harnesses: HarnessDefinition[];
   harnessHealthMap: Map<string, HarnessHealthInfo>;
+  isRefreshingHarnessHealth: boolean;
   ptySessions: PtySessionInfo[];
   onCreateProject: (input: {
     name: string;
@@ -60,6 +61,7 @@ interface LeftSidebarProps {
     rootPath: string;
   }) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
+  onRefreshHarnessHealth: () => void;
 }
 
 export function LeftSidebarContent({
@@ -79,9 +81,11 @@ export function LeftSidebarContent({
   projects,
   harnesses,
   harnessHealthMap,
+  isRefreshingHarnessHealth,
   ptySessions,
   onCreateProject,
-  onDeleteProject
+  onDeleteProject,
+  onRefreshHarnessHealth
 }: LeftSidebarProps) {
   const {
     librarySubTab,
@@ -101,9 +105,11 @@ export function LeftSidebarContent({
         projects={projects}
         harnesses={harnesses}
         healthMap={harnessHealthMap}
+        isRefreshingHealth={isRefreshingHarnessHealth}
         ptySessions={ptySessions}
         onCreateProject={onCreateProject}
         onDeleteProject={onDeleteProject}
+        onRefreshHealth={onRefreshHarnessHealth}
       />
     );
   }
@@ -443,9 +449,11 @@ export function RightInspectorContent({
   activeProjectGitStatus,
   harnesses,
   harnessHealthMap,
+  isRefreshingHarnessHealth,
   onModelMutated,
   onUpdateChatSession,
-  onRefreshProjectMeta
+  onRefreshProjectMeta,
+  onRefreshHarnessHealth
 }: {
   activeTab: NavigationTab;
   hardwareInfo?: HardwareInfo;
@@ -454,12 +462,14 @@ export function RightInspectorContent({
   activeProjectGitStatus?: ProjectGitStatus;
   harnesses: HarnessDefinition[];
   harnessHealthMap: Map<string, HarnessHealthInfo>;
+  isRefreshingHarnessHealth: boolean;
   onModelMutated: () => void;
   onUpdateChatSession: (patch: {
     systemPrompt?: string;
     params?: Partial<ChatInferenceParams>;
   }) => Promise<void>;
   onRefreshProjectMeta: () => void;
+  onRefreshHarnessHealth: () => void;
 }) {
   if (activeTab === 'harnesses') {
     return (
@@ -468,7 +478,9 @@ export function RightInspectorContent({
         gitStatus={activeProjectGitStatus}
         harnesses={harnesses}
         healthMap={harnessHealthMap}
+        isRefreshingHealth={isRefreshingHarnessHealth}
         onRefreshProjectMeta={onRefreshProjectMeta}
+        onRefreshHealth={onRefreshHarnessHealth}
       />
     );
   }

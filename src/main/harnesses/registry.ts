@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import { randomUUID } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { homedir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
 import type {
@@ -12,9 +13,94 @@ import type {
   ProjectConfigPreview,
   SaveCustomHarnessInput
 } from '@shared/types/harnesses';
-import { buildHostSpawnCommand, resolveXdgPaths } from '../env/runtime';
+import {
+  buildHostSpawnCommand,
+  isRunningInFlatpak,
+  resolveXdgPaths
+} from '../env/runtime';
 
 const execFileAsync = promisify(execFile);
+
+const COMMON_USER_BIN_DIRS = [
+  '.opencode/bin',
+  '.local/bin',
+  '.bun/bin',
+  '.cargo/bin',
+  '.npm-global/bin',
+  'go/bin'
+];
+
+function buildAugmentedPath(basePath = process.env.PATH ?? ''): string {
+  const home = homedir();
+  const extras = COMMON_USER_BIN_DIRS.map((rel) => join(home, rel));
+  const parts = [...basePath.split(':').filter(Boolean), ...extras, '/usr/local/bin'];
+  return Array.from(new Set(parts)).join(':');
+}
+
+function isExecutableFile(filePath: string): boolean {
+  try {
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeBinaryName(binary: string): string {
+  return binary.replace(/[^a-zA-Z0-9._/@+-]/g, '');
+}
+
+/**
+ * Resolves a host binary even if it was installed after Ollama Studio started
+ * (checks login shell PATH as well as common user bin dirs like ~/.opencode/bin and ~/.local/bin).
+ */
+export async function resolveHostBinaryPath(binary: string): Promise<string | null> {
+  const clean = sanitizeBinaryName(binary.trim());
+  if (!clean) return null;
+
+  if (clean.includes('/') && !isRunningInFlatpak() && isExecutableFile(clean)) {
+    return clean;
+  }
+
+  // 1. Check via login shell so newly added ~/.bashrc / ~/.profile PATH entries are picked up
+  try {
+    const cmd = buildHostSpawnCommand('bash', [
+      '-lc',
+      `export PATH="$HOME/.opencode/bin:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"; command -v "${clean}"`
+    ]);
+    const { stdout } = await execFileAsync(cmd.command, cmd.args, { timeout: 2500 });
+    const found = stdout.trim().split('\n')[0]?.trim();
+    if (found) return found;
+  } catch {
+    // Fall through to direct probes
+  }
+
+  // 2. Fallback: direct `which` with augmented PATH (native) or host `which` (Flatpak)
+  try {
+    const cmd = buildHostSpawnCommand('which', [clean]);
+    const { stdout } = await execFileAsync(cmd.command, cmd.args, {
+      timeout: 2500,
+      env: isRunningInFlatpak()
+        ? process.env
+        : { ...process.env, PATH: buildAugmentedPath() }
+    });
+    const found = stdout.trim().split('\n')[0]?.trim();
+    if (found) return found;
+  } catch {
+    // Fall through
+  }
+
+  // 3. Direct filesystem check in common user bin dirs when running natively
+  if (!isRunningInFlatpak()) {
+    const home = homedir();
+    for (const rel of COMMON_USER_BIN_DIRS) {
+      const candidate = join(home, rel, clean);
+      if (isExecutableFile(candidate)) return candidate;
+    }
+  }
+
+  return null;
+}
 
 export const BUILTIN_HARNESSES: HarnessDefinition[] = [
   {
@@ -388,11 +474,7 @@ export class HarnessRegistry {
     return Promise.all(
       targets.map(async (harness): Promise<HarnessHealthInfo> => {
         try {
-          const whichCmd = buildHostSpawnCommand('which', [harness.binary]);
-          const { stdout } = await execFileAsync(whichCmd.command, whichCmd.args, {
-            timeout: 2500
-          });
-          const binaryPath = stdout.trim().split('\n')[0]?.trim() || null;
+          const binaryPath = await resolveHostBinaryPath(harness.binary);
           if (!binaryPath) {
             return { harnessId: harness.id, installed: false, binaryPath: null, version: null };
           }
@@ -400,7 +482,7 @@ export class HarnessRegistry {
           let version: string | null = null;
           if (harness.detectArgs.length > 0) {
             try {
-              const verCmd = buildHostSpawnCommand(harness.binary, harness.detectArgs);
+              const verCmd = buildHostSpawnCommand(binaryPath, harness.detectArgs);
               const verOut = await execFileAsync(verCmd.command, verCmd.args, {
                 timeout: 3000
               });

@@ -4,6 +4,7 @@ import {
   Code2,
   FolderOpen,
   Plus,
+  RefreshCw,
   Terminal,
   Trash2,
   X
@@ -22,6 +23,7 @@ interface HarnessSidebarProps {
   projects: ProjectWorkspace[];
   harnesses: HarnessDefinition[];
   healthMap: Map<string, HarnessHealthInfo>;
+  isRefreshingHealth: boolean;
   ptySessions: PtySessionInfo[];
   onCreateProject: (input: {
     name: string;
@@ -29,15 +31,18 @@ interface HarnessSidebarProps {
     rootPath: string;
   }) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
+  onRefreshHealth: () => void;
 }
 
 export function HarnessSidebar({
   projects,
   harnesses,
   healthMap,
+  isRefreshingHealth,
   ptySessions,
   onCreateProject,
-  onDeleteProject
+  onDeleteProject,
+  onRefreshHealth
 }: HarnessSidebarProps) {
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
@@ -261,8 +266,21 @@ export function HarnessSidebar({
 
       {/* Compact Host Harness Health Summary */}
       <div className="border-t border-[var(--border-subtle)] pt-2.5">
-        <div className="mb-1.5 px-2 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-          Host Harnesses
+        <div className="mb-1.5 flex items-center justify-between px-2">
+          <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            Host Harnesses
+          </span>
+          <button
+            type="button"
+            onClick={onRefreshHealth}
+            disabled={isRefreshingHealth}
+            title="Re-scan installed host harnesses"
+            className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <RefreshCw
+              className={cn('h-3 w-3', isRefreshingHealth && 'animate-spin')}
+            />
+          </button>
         </div>
         <div className="space-y-1">
           {harnesses.map((h) => {

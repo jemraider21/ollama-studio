@@ -26,7 +26,11 @@ import {
 import { detectHardwareInfo } from '../hardware/detector';
 import { ProjectStore } from '../harnesses/projectStore';
 import { PtySessionManager } from '../harnesses/ptyManager';
-import { buildHarnessLaunchSpec, HarnessRegistry } from '../harnesses/registry';
+import {
+  buildHarnessLaunchSpec,
+  HarnessRegistry,
+  resolveHostBinaryPath
+} from '../harnesses/registry';
 import { getProjectGitStatus, listProjectFiles } from '../harnesses/workspaceInspector';
 import {
   copyOllamaModel,
@@ -406,13 +410,17 @@ export function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('pty:launch', (_event, input: LaunchHarnessPtyInput) => {
+  ipcMain.handle('pty:launch', async (_event, input: LaunchHarnessPtyInput) => {
     const harness = harnessRegistry.getHarness(input.harnessId);
     if (!harness) {
       throw new Error(`Unknown harness "${input.harnessId}"`);
     }
     const ctx = buildLaunchContext(input);
     const spec = buildHarnessLaunchSpec(harness, ctx);
+    const resolvedBinary = await resolveHostBinaryPath(spec.command);
+    if (resolvedBinary) {
+      spec.command = resolvedBinary;
+    }
 
     // Remember project's last-used harness & model automatically
     const project = projectStore.getProject(input.projectId);

@@ -24,7 +24,9 @@ interface HarnessInspectorProps {
   gitStatus?: ProjectGitStatus;
   harnesses: HarnessDefinition[];
   healthMap: Map<string, HarnessHealthInfo>;
+  isRefreshingHealth: boolean;
   onRefreshProjectMeta: () => void;
+  onRefreshHealth: () => void;
 }
 
 export function HarnessInspector({
@@ -32,7 +34,9 @@ export function HarnessInspector({
   gitStatus,
   harnesses,
   healthMap,
-  onRefreshProjectMeta
+  isRefreshingHealth,
+  onRefreshProjectMeta,
+  onRefreshHealth
 }: HarnessInspectorProps) {
   const selectedModel = useAppStore((s) => s.selectedModel);
   const selectedHarnessId = useAppStore((s) => s.selectedHarnessId);
@@ -67,9 +71,23 @@ export function HarnessInspector({
   if (!project) {
     return (
       <div className="space-y-3 text-xs">
-        <h3 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-          Harness Health
-        </h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            Harness Health
+          </h3>
+          <button
+            type="button"
+            onClick={onRefreshHealth}
+            disabled={isRefreshingHealth}
+            title="Re-scan host harnesses"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <RefreshCw
+              className={cn('h-3 w-3', isRefreshingHealth && 'animate-spin')}
+            />
+            Refresh
+          </button>
+        </div>
         <div className="space-y-2">
           {harnesses.map((h) => {
             const info = healthMap.get(h.id);
@@ -231,9 +249,23 @@ export function HarnessInspector({
 
       {/* Host Harness Health & Install Commands */}
       <div className="space-y-1.5">
-        <h3 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-          Harness Setup
-        </h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            Harness Setup
+          </h3>
+          <button
+            type="button"
+            onClick={onRefreshHealth}
+            disabled={isRefreshingHealth}
+            title="Re-scan installed host harnesses"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <RefreshCw
+              className={cn('h-3 w-3', isRefreshingHealth && 'animate-spin')}
+            />
+            Refresh
+          </button>
+        </div>
         <div className="space-y-1.5">
           {harnesses.map((h) => {
             const info = healthMap.get(h.id);

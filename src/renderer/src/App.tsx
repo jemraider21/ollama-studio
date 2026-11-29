@@ -422,9 +422,11 @@ function StudioRoot() {
           projects={projects}
           harnesses={harnesses}
           harnessHealthMap={harnessHealthMap}
+          isRefreshingHarnessHealth={harnessHealthQuery.isFetching}
           ptySessions={ptySessions}
           onCreateProject={handleCreateProject}
           onDeleteProject={handleDeleteProject}
+          onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
         />
       }
       mainContent={
@@ -481,12 +483,14 @@ function StudioRoot() {
           activeProjectGitStatus={activeProjectGitQuery.data}
           harnesses={harnesses}
           harnessHealthMap={harnessHealthMap}
+          isRefreshingHarnessHealth={harnessHealthQuery.isFetching}
           onModelMutated={refreshLibrary}
           onUpdateChatSession={handleUpdateChatSession}
           onRefreshProjectMeta={() => {
             void activeProjectGitQuery.refetch();
             void qc.invalidateQueries({ queryKey: ['project-files'] });
           }}
+          onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
         />
       }
     />
