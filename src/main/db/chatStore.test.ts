@@ -49,8 +49,15 @@ describe('SQLite ChatStore', () => {
 
     const branched = store.branchSession(session.id, m2.id);
     expect(branched.title).toBe('Agent Design (Branch)');
+    expect(branched.parentSessionId).toBe(session.id);
+    expect(branched.parentSessionTitle).toBe('Agent Design');
+    expect(branched.branchFromMessageId).toBe(m2.id);
     expect(branched.messages).toHaveLength(2);
     expect(branched.messages[1].thinking).toBe('User greeted me.');
+
+    // Renaming parent updates parentSessionTitle dynamically on branch queries
+    store.updateSession(session.id, { title: 'Agent Architecture' });
+    expect(store.getSession(branched.id)?.parentSessionTitle).toBe('Agent Architecture');
 
     store.truncateFromMessage(session.id, m1.id, false);
     const afterTruncate = store.getSession(session.id);

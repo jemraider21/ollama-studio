@@ -222,6 +222,12 @@ function StudioRoot() {
     void qc.invalidateQueries({ queryKey: ['chat-sessions'] });
   };
 
+  const handleRenameChat = async (sessionId: string, newTitle: string) => {
+    await window.ollamaStudio.updateChatSession(sessionId, { title: newTitle });
+    void qc.invalidateQueries({ queryKey: ['chat-sessions'] });
+    void qc.invalidateQueries({ queryKey: ['chat-session', sessionId] });
+  };
+
   const handleDeleteChat = async (sessionId: string) => {
     await window.ollamaStudio.deleteChatSession(sessionId);
     if (activeChatSessionId === sessionId) {
@@ -318,6 +324,7 @@ function StudioRoot() {
           chatSearch={chatSearch}
           onChatSearchChange={setChatSearch}
           onNewChat={() => void handleNewChat()}
+          onRenameChat={handleRenameChat}
           onTogglePinChat={(s) => void handleTogglePinChat(s)}
           onDeleteChat={(id) => void handleDeleteChat(id)}
         />
@@ -348,6 +355,9 @@ function StudioRoot() {
               .then(() => hardwareQuery.refetch());
           }}
           activeChatSession={activeChatSessionQuery.data ?? null}
+          chatSessions={chatSessionsQuery.data ?? []}
+          onRenameChat={handleRenameChat}
+          onSelectChatSession={setActiveChatSessionId}
           onSendChatMessage={handleSendChatMessage}
           onStopChatStream={handleStopChatStream}
           onBranchFromMessage={handleBranchFromMessage}

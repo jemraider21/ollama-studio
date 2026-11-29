@@ -36,6 +36,7 @@ interface LeftSidebarProps {
   chatSearch: string;
   onChatSearchChange: (value: string) => void;
   onNewChat: () => void;
+  onRenameChat: (sessionId: string, newTitle: string) => Promise<void>;
   onTogglePinChat: (session: ChatSessionSummary) => void;
   onDeleteChat: (sessionId: string) => void;
 }
@@ -51,6 +52,7 @@ export function LeftSidebarContent({
   chatSearch,
   onChatSearchChange,
   onNewChat,
+  onRenameChat,
   onTogglePinChat,
   onDeleteChat
 }: LeftSidebarProps) {
@@ -73,6 +75,7 @@ export function LeftSidebarContent({
         search={chatSearch}
         onSearchChange={onChatSearchChange}
         onNewChat={onNewChat}
+        onRenameSession={onRenameChat}
         onTogglePin={onTogglePinChat}
         onDeleteSession={onDeleteChat}
       />
@@ -238,6 +241,9 @@ interface MainWorkspaceProps {
   onDataChanged: () => void;
   onRefreshHardware: () => void;
   activeChatSession: ChatSession | null;
+  chatSessions: ChatSessionSummary[];
+  onRenameChat: (sessionId: string, newTitle: string) => Promise<void>;
+  onSelectChatSession: (sessionId: string) => void;
   onSendChatMessage: (input: {
     content: string;
     attachments: ChatAttachment[];
@@ -254,9 +260,17 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
   const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
 
   if (props.activeTab === 'chat') {
+    const childBranches = props.activeChatSession
+      ? props.chatSessions
+          .filter((s) => s.parentSessionId === props.activeChatSession!.id)
+          .map((s) => ({ id: s.id, title: s.title }))
+      : [];
     return (
       <ChatView
         session={props.activeChatSession}
+        childBranches={childBranches}
+        onRenameSession={props.onRenameChat}
+        onSelectSession={props.onSelectChatSession}
         onSendMessage={props.onSendChatMessage}
         onStopStream={props.onStopChatStream}
         onBranchFromMessage={props.onBranchFromMessage}

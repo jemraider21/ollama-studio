@@ -22,6 +22,9 @@ interface SessionRow {
   system_prompt: string;
   provider_id: string | null;
   model_id: string | null;
+  parent_session_id: string | null;
+  parent_session_title?: string | null;
+  branch_from_message_id: string | null;
   params_json: string;
   created_at: string;
   updated_at: string;
@@ -66,6 +69,9 @@ function rowToSessionSummary(row: SessionRow): ChatSessionSummary {
     systemPrompt: row.system_prompt,
     providerId: row.provider_id,
     modelId: row.model_id,
+    parentSessionId: row.parent_session_id ?? null,
+    parentSessionTitle: row.parent_session_title ?? null,
+    branchFromMessageId: row.branch_from_message_id ?? null,
     params: safeParseParams(row.params_json),
     messageCount: Number(row.message_count ?? 0),
     createdAt: row.created_at,
@@ -116,6 +122,8 @@ export class ChatStore {
         system_prompt TEXT NOT NULL DEFAULT '',
         provider_id TEXT,
         model_id TEXT,
+        parent_session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        branch_from_message_id TEXT,
         params_json TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -136,6 +144,21 @@ export class ChatStore {
       CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq
         ON chat_messages(session_id, seq);
     `);
+
+    // Non-destructive migration for existing chat.db files created before branch lineage columns
+    const columns = this.db
+      .prepare(`PRAGMA table_info(chat_sessions)`)
+      .all() as unknown as Array<{ name: string }>;
+    const columnNames = new Set(columns.map((c) => c.name));
+
+    if (!columnNames.has('parent_session_id')) {
+      this.db.exec(
+        `ALTER TABLE chat_sessions ADD COLUMN parent_session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL;`
+      );
+    }
+    if (!columnNames.has('branch_from_message_id')) {
+      this.db.exec(`ALTER TABLE chat_sessions ADD COLUMN branch_from_message_id TEXT;`);
+    }
   }
 
   close(): void {
@@ -149,8 +172,9 @@ export class ChatStore {
       const rows = this.db
         .prepare(
           `
-          SELECT s.*, COUNT(m.id) AS message_count
+          SELECT s.*, p.title AS parent_session_title, COUNT(m.id) AS message_count
           FROM chat_sessions s
+          LEFT JOIN chat_sessions p ON p.id = s.parent_session_id
           LEFT JOIN chat_messages m ON m.session_id = s.id
           WHERE s.title LIKE ?
              OR EXISTS (
@@ -168,8 +192,9 @@ export class ChatStore {
     const rows = this.db
       .prepare(
         `
-        SELECT s.*, COUNT(m.id) AS message_count
+        SELECT s.*, p.title AS parent_session_title, COUNT(m.id) AS message_count
         FROM chat_sessions s
+        LEFT JOIN chat_sessions p ON p.id = s.parent_session_id
         LEFT JOIN chat_messages m ON m.session_id = s.id
         GROUP BY s.id
         ORDER BY s.pinned DESC, s.updated_at DESC
@@ -187,13 +212,16 @@ export class ChatStore {
     const systemPrompt = input.systemPrompt ?? '';
     const providerId = input.providerId ?? null;
     const modelId = input.modelId ?? null;
+    const parentSessionId = input.parentSessionId ?? null;
+    const branchFromMessageId = input.branchFromMessageId ?? null;
 
     this.db
       .prepare(
         `
         INSERT INTO chat_sessions (
-          id, title, pinned, system_prompt, provider_id, model_id, params_json, created_at, updated_at
-        ) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)
+          id, title, pinned, system_prompt, provider_id, model_id,
+          parent_session_id, branch_from_message_id, params_json, created_at, updated_at
+        ) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
       `
       )
       .run(
@@ -202,10 +230,20 @@ export class ChatStore {
         systemPrompt,
         providerId,
         modelId,
+        parentSessionId,
+        branchFromMessageId,
         JSON.stringify(params),
         now,
         now
       );
+
+    let parentSessionTitle: string | null = null;
+    if (parentSessionId) {
+      const parentRow = this.db
+        .prepare(`SELECT title FROM chat_sessions WHERE id = ?`)
+        .get(parentSessionId) as unknown as { title: string } | undefined;
+      parentSessionTitle = parentRow?.title ?? null;
+    }
 
     return {
       id,
@@ -214,6 +252,9 @@ export class ChatStore {
       systemPrompt,
       providerId,
       modelId,
+      parentSessionId,
+      parentSessionTitle,
+      branchFromMessageId,
       params,
       messageCount: 0,
       createdAt: now,
@@ -226,8 +267,9 @@ export class ChatStore {
     const row = this.db
       .prepare(
         `
-        SELECT s.*, COUNT(m.id) AS message_count
+        SELECT s.*, p.title AS parent_session_title, COUNT(m.id) AS message_count
         FROM chat_sessions s
+        LEFT JOIN chat_sessions p ON p.id = s.parent_session_id
         LEFT JOIN chat_messages m ON m.session_id = s.id
         WHERE s.id = ?
         GROUP BY s.id
@@ -300,6 +342,9 @@ export class ChatStore {
       systemPrompt: nextSystemPrompt,
       providerId: nextProviderId,
       modelId: nextModelId,
+      parentSessionId: existing.parentSessionId,
+      parentSessionTitle: existing.parentSessionTitle,
+      branchFromMessageId: existing.branchFromMessageId,
       params: nextParams,
       messageCount: existing.messageCount,
       createdAt: existing.createdAt,
@@ -457,6 +502,8 @@ export class ChatStore {
       systemPrompt: source.systemPrompt,
       providerId: source.providerId,
       modelId: source.modelId,
+      parentSessionId: source.id,
+      branchFromMessageId: upToMessageId,
       params: source.params
     });
 

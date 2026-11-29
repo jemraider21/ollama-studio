@@ -23,6 +23,9 @@ import { MarkdownContent } from './MarkdownContent';
 
 interface ChatViewProps {
   session: ChatSession | null;
+  childBranches: Array<{ id: string; title: string }>;
+  onRenameSession: (sessionId: string, newTitle: string) => Promise<void>;
+  onSelectSession: (sessionId: string) => void;
   onSendMessage: (input: {
     content: string;
     attachments: ChatAttachment[];
@@ -140,6 +143,9 @@ function ThinkingBlock({
 
 export function ChatView({
   session,
+  childBranches,
+  onRenameSession,
+  onSelectSession,
   onSendMessage,
   onStopStream,
   onBranchFromMessage
@@ -155,9 +161,23 @@ export function ChatView({
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setEditingTitle(false);
+    setTitleDraft(session?.title ?? '');
+  }, [session?.id, session?.title]);
+
+  const commitTitleRename = async () => {
+    setEditingTitle(false);
+    const trimmed = titleDraft.trim();
+    if (!session || !trimmed || trimmed === session.title) return;
+    await onRenameSession(session.id, trimmed);
+  };
 
   const isStreamingThisSession = Boolean(
     activeChatStream && session && activeChatStream.sessionId === session.id
@@ -262,6 +282,101 @@ export function ChatView({
         }
       }}
     >
+      {/* Session Title & Branch Lineage Bar */}
+      {session && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)]/60 px-5 py-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {editingTitle ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void commitTitleRename();
+                }}
+                className="flex items-center gap-1"
+              >
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setEditingTitle(false);
+                      setTitleDraft(session.title);
+                    }
+                  }}
+                  onBlur={() => void commitTitleRename()}
+                  autoFocus
+                  className="w-64 rounded border border-[var(--accent)] bg-[var(--bg-canvas)] px-2 py-0.5 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="rounded p-1 text-[var(--success)] hover:bg-[var(--bg-hover)]"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setTitleDraft(session.title);
+                  setEditingTitle(true);
+                }}
+                title="Click to rename chat"
+                className="group/title flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5 text-left hover:bg-[var(--bg-hover)]"
+              >
+                <span className="max-w-sm truncate text-xs font-semibold text-[var(--text-primary)]">
+                  {session.title}
+                </span>
+                <Pencil className="h-3 w-3 shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity group-hover/title:opacity-100" />
+              </button>
+            )}
+
+            {session.parentSessionId && (
+              <button
+                type="button"
+                onClick={() => onSelectSession(session.parentSessionId!)}
+                title="Jump to parent chat"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:underline"
+              >
+                <GitBranch className="h-3 w-3" />
+                Branched from {session.parentSessionTitle ?? 'Parent chat'}
+              </button>
+            )}
+
+            {!session.parentSessionId && session.branchFromMessageId && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
+                <GitBranch className="h-3 w-3" />
+                Branched chat (parent deleted)
+              </span>
+            )}
+          </div>
+
+          {childBranches.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1">
+                <GitBranch className="h-3 w-3" />
+                Branches:
+              </span>
+              {childBranches.slice(0, 3).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onSelectSession(b.id)}
+                  className="max-w-36 truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                >
+                  {b.title}
+                </button>
+              ))}
+              {childBranches.length > 3 && (
+                <span>+{childBranches.length - 3}</span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Scrollable Conversation Area */}
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <div className="mx-auto max-w-3xl space-y-4">

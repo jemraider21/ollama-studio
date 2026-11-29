@@ -60,6 +60,9 @@ export interface ChatSessionSummary {
   systemPrompt: string;
   providerId: string | null;
   modelId: string | null;
+  parentSessionId: string | null;
+  parentSessionTitle: string | null;
+  branchFromMessageId: string | null;
   params: ChatInferenceParams;
   messageCount: number;
   createdAt: string;
@@ -75,6 +78,8 @@ export interface CreateChatSessionInput {
   systemPrompt?: string;
   providerId?: string | null;
   modelId?: string | null;
+  parentSessionId?: string | null;
+  branchFromMessageId?: string | null;
   params?: Partial<ChatInferenceParams>;
 }
 
