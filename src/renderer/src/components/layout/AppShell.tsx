@@ -208,7 +208,9 @@ export function AppShell({
           <main
             className={cn(
               'min-h-0 flex-1',
-              activeTab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto p-5'
+              activeTab === 'chat' || activeTab === 'harnesses'
+                ? 'overflow-hidden'
+                : 'overflow-y-auto p-5'
             )}
           >
             {mainContent}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   QueryClient,
   QueryClientProvider,
@@ -10,7 +10,9 @@ import type {
   ChatInferenceParams,
   ChatSessionSummary
 } from '@shared/types/chat';
+import type { ProjectKind } from '@shared/types/harnesses';
 import { AppShell } from '@renderer/components/layout/AppShell';
+import { pushPtyBufferData } from '@renderer/features/harnesses/ptyBuffer';
 import {
   LeftSidebarContent,
   MainWorkspaceContent,
@@ -42,11 +44,37 @@ function StudioRoot() {
   const appendChatStreamDelta = useAppStore((s) => s.appendChatStreamDelta);
   const appendChatStreamThinking = useAppStore((s) => s.appendChatStreamThinking);
   const clearChatStream = useAppStore((s) => s.clearChatStream);
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
+  const ptySessions = useAppStore((s) => s.ptySessions);
+  const markPtySessionExited = useAppStore((s) => s.markPtySessionExited);
 
   const [isStartingLocal, setIsStartingLocal] = useState(false);
   const [startMessage, setStartMessage] = useState<string | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const completedCountRef = useRef(0);
+
+  // Global PTY stream event subscription (preserves terminal buffers across tab switches)
+  useEffect(() => {
+    const unsubscribe = window.ollamaStudio.onPtyEvent((event) => {
+      if (event.type === 'data' && event.data) {
+        pushPtyBufferData(event.sessionId, event.data);
+      } else if (event.type === 'exit') {
+        pushPtyBufferData(
+          event.sessionId,
+          `\r\n\x1b[90m[Process exited with code ${event.exitCode ?? 0}]\x1b[0m\r\n`
+        );
+        markPtySessionExited(event.sessionId, event.exitCode ?? 0);
+      } else if (event.type === 'error' && event.error) {
+        pushPtyBufferData(
+          event.sessionId,
+          `\r\n\x1b[31m[PTY Error: ${event.error}]\x1b[0m\r\n`
+        );
+        markPtySessionExited(event.sessionId, 1);
+      }
+    });
+    return unsubscribe;
+  }, [markPtySessionExited]);
 
   // Pull queue subscription
   useEffect(() => {
@@ -157,6 +185,70 @@ function StudioRoot() {
     queryFn: () => window.ollamaStudio.getChatSession(activeChatSessionId!),
     enabled: Boolean(activeChatSessionId)
   });
+
+  const projectsQuery = useQuery({
+    queryKey: ['projects'],
+    queryFn: () => window.ollamaStudio.listProjects()
+  });
+
+  const harnessesQuery = useQuery({
+    queryKey: ['harnesses'],
+    queryFn: () => window.ollamaStudio.listHarnesses()
+  });
+
+  const harnessHealthQuery = useQuery({
+    queryKey: ['harness-health', harnessesQuery.data?.length ?? 0],
+    queryFn: () => window.ollamaStudio.detectHarnessHealth(),
+    enabled: Boolean(harnessesQuery.data)
+  });
+
+  const projects = projectsQuery.data ?? [];
+  const harnesses = harnessesQuery.data ?? [];
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? null,
+    [activeProjectId, projects]
+  );
+
+  const activeProjectGitQuery = useQuery({
+    queryKey: ['project-git', activeProject?.rootPath],
+    queryFn: () => window.ollamaStudio.getProjectGitStatus(activeProject!.rootPath),
+    enabled: Boolean(activeProject?.rootPath)
+  });
+
+  const harnessHealthMap = useMemo(
+    () => new Map((harnessHealthQuery.data ?? []).map((h) => [h.harnessId, h])),
+    [harnessHealthQuery.data]
+  );
+
+  // Select the most recent project automatically if none is selected
+  useEffect(() => {
+    if (!activeProjectId && projects.length > 0) {
+      setActiveProjectId(projects[0].id);
+    }
+  }, [activeProjectId, projects, setActiveProjectId]);
+
+  const handleCreateProject = async (input: {
+    name: string;
+    kind: ProjectKind;
+    rootPath: string;
+  }) => {
+    const saved = await window.ollamaStudio.saveProject({
+      ...input,
+      defaultProviderId: selectedModel?.providerId ?? null,
+      defaultModelId: selectedModel?.id ?? null
+    });
+    setActiveProjectId(saved.id);
+    void projectsQuery.refetch();
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    await window.ollamaStudio.deleteProject(projectId);
+    if (activeProjectId === projectId) {
+      setActiveProjectId(null);
+    }
+    void projectsQuery.refetch();
+  };
 
   // Select the most recent chat session automatically if none is selected
   useEffect(() => {
@@ -327,6 +419,12 @@ function StudioRoot() {
           onRenameChat={handleRenameChat}
           onTogglePinChat={(s) => void handleTogglePinChat(s)}
           onDeleteChat={(id) => void handleDeleteChat(id)}
+          projects={projects}
+          harnesses={harnesses}
+          harnessHealthMap={harnessHealthMap}
+          ptySessions={ptySessions}
+          onCreateProject={handleCreateProject}
+          onDeleteProject={handleDeleteProject}
         />
       }
       mainContent={
@@ -361,6 +459,17 @@ function StudioRoot() {
           onSendChatMessage={handleSendChatMessage}
           onStopChatStream={handleStopChatStream}
           onBranchFromMessage={handleBranchFromMessage}
+          activeProject={activeProject}
+          activeProjectGitStatus={activeProjectGitQuery.data}
+          harnesses={harnesses}
+          harnessHealthMap={harnessHealthMap}
+          ptySessions={ptySessions}
+          onCreateProject={handleCreateProject}
+          onHarnessesChanged={() => {
+            void harnessesQuery.refetch();
+            void harnessHealthQuery.refetch();
+          }}
+          onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
         />
       }
       rightSidebarContent={
@@ -368,8 +477,16 @@ function StudioRoot() {
           activeTab={activeTab}
           hardwareInfo={hardwareQuery.data}
           activeChatSession={activeChatSessionQuery.data ?? null}
+          activeProject={activeProject}
+          activeProjectGitStatus={activeProjectGitQuery.data}
+          harnesses={harnesses}
+          harnessHealthMap={harnessHealthMap}
           onModelMutated={refreshLibrary}
           onUpdateChatSession={handleUpdateChatSession}
+          onRefreshProjectMeta={() => {
+            void activeProjectGitQuery.refetch();
+            void qc.invalidateQueries({ queryKey: ['project-files'] });
+          }}
         />
       }
     />

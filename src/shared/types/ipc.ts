@@ -7,6 +7,20 @@ import type {
   UpdateChatSessionInput
 } from './chat';
 import type {
+  HarnessDefinition,
+  HarnessHealthInfo,
+  HarnessLaunchPreview,
+  LaunchHarnessPtyInput,
+  ProjectConfigPreview,
+  ProjectGitStatus,
+  ProjectWorkspace,
+  PtySessionInfo,
+  PtyStreamEvent,
+  SaveCustomHarnessInput,
+  SaveProjectWorkspaceInput,
+  WorkspaceFileEntry
+} from './harnesses';
+import type {
   HardwareInfo,
   InstalledOllamaModel,
   LocalOllamaStatus,
@@ -129,4 +143,27 @@ export interface OllamaStudioApi {
   ) => Promise<{ streamId: string; userMessageId: string; assistantMessageId: string }>;
   stopChatStream: (streamId: string) => Promise<void>;
   onChatStreamEvent: (callback: (event: ChatStreamEvent) => void) => () => void;
+
+  // Phase 3: Agent Harness Workspace (Projects, Adapters, Config Sync & Hybrid PTY)
+  pickDirectory: (defaultPath?: string) => Promise<string | null>;
+  listProjects: () => Promise<ProjectWorkspace[]>;
+  saveProject: (input: SaveProjectWorkspaceInput) => Promise<ProjectWorkspace>;
+  deleteProject: (projectId: string) => Promise<void>;
+  getProjectGitStatus: (rootPath: string) => Promise<ProjectGitStatus>;
+  listProjectFiles: (rootPath: string, relativeSubdir?: string) => Promise<WorkspaceFileEntry[]>;
+
+  listHarnesses: () => Promise<HarnessDefinition[]>;
+  saveCustomHarness: (input: SaveCustomHarnessInput) => Promise<HarnessDefinition>;
+  deleteCustomHarness: (harnessId: string) => Promise<void>;
+  detectHarnessHealth: (harnessIds?: string[]) => Promise<HarnessHealthInfo[]>;
+  previewHarnessLaunch: (input: LaunchHarnessPtyInput) => Promise<HarnessLaunchPreview>;
+  previewProjectConfigSync: (input: LaunchHarnessPtyInput) => Promise<ProjectConfigPreview>;
+  applyProjectConfigSync: (input: LaunchHarnessPtyInput) => Promise<{ filePath: string }>;
+
+  launchHarnessPty: (input: LaunchHarnessPtyInput) => Promise<PtySessionInfo>;
+  listPtySessions: () => Promise<PtySessionInfo[]>;
+  writePtyInput: (sessionId: string, data: string) => Promise<void>;
+  resizePty: (sessionId: string, cols: number, rows: number) => Promise<void>;
+  killPtySession: (sessionId: string) => Promise<void>;
+  onPtyEvent: (callback: (event: PtyStreamEvent) => void) => () => void;
 }

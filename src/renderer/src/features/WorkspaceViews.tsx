@@ -4,6 +4,14 @@ import type {
   ChatSession,
   ChatSessionSummary
 } from '@shared/types/chat';
+import type {
+  HarnessDefinition,
+  HarnessHealthInfo,
+  ProjectGitStatus,
+  ProjectKind,
+  ProjectWorkspace,
+  PtySessionInfo
+} from '@shared/types/harnesses';
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
 import type {
   HardwareInfo,
@@ -21,6 +29,9 @@ import { ChatParametersInspector } from './chat/ChatParametersInspector';
 import { ChatSidebar } from './chat/ChatSidebar';
 import { ChatView } from './chat/ChatView';
 import { DiscoverView } from './discover/DiscoverView';
+import { HarnessInspector } from './harnesses/HarnessInspector';
+import { HarnessSidebar } from './harnesses/HarnessSidebar';
+import { HarnessWorkspaceView } from './harnesses/HarnessWorkspaceView';
 import { LibraryInspector } from './library/LibraryInspector';
 import { LibraryView } from './library/LibraryView';
 import { SettingsView } from './settings/SettingsView';
@@ -39,6 +50,16 @@ interface LeftSidebarProps {
   onRenameChat: (sessionId: string, newTitle: string) => Promise<void>;
   onTogglePinChat: (session: ChatSessionSummary) => void;
   onDeleteChat: (sessionId: string) => void;
+  projects: ProjectWorkspace[];
+  harnesses: HarnessDefinition[];
+  harnessHealthMap: Map<string, HarnessHealthInfo>;
+  ptySessions: PtySessionInfo[];
+  onCreateProject: (input: {
+    name: string;
+    kind: ProjectKind;
+    rootPath: string;
+  }) => Promise<void>;
+  onDeleteProject: (projectId: string) => Promise<void>;
 }
 
 export function LeftSidebarContent({
@@ -54,7 +75,13 @@ export function LeftSidebarContent({
   onNewChat,
   onRenameChat,
   onTogglePinChat,
-  onDeleteChat
+  onDeleteChat,
+  projects,
+  harnesses,
+  harnessHealthMap,
+  ptySessions,
+  onCreateProject,
+  onDeleteProject
 }: LeftSidebarProps) {
   const {
     librarySubTab,
@@ -67,6 +94,19 @@ export function LeftSidebarContent({
     setActiveHost,
     setActiveTab
   } = useAppStore();
+
+  if (activeTab === 'harnesses') {
+    return (
+      <HarnessSidebar
+        projects={projects}
+        harnesses={harnesses}
+        healthMap={harnessHealthMap}
+        ptySessions={ptySessions}
+        onCreateProject={onCreateProject}
+        onDeleteProject={onDeleteProject}
+      />
+    );
+  }
 
   if (activeTab === 'chat') {
     return (
@@ -201,14 +241,11 @@ export function LeftSidebarContent({
     );
   }
 
-  const upcomingLists: Record<'harnesses' | 'server', string[]> = {
-    harnesses: ['Code Projects (Phase 3)', 'Work Projects', 'OpenCode & Hermes Adapters'],
-    server: ['Local Daemon & Hosts', 'Inspecting Proxy (Phase 4)']
-  };
+  const upcomingLists = ['Local Daemon & Hosts', 'Inspecting Proxy (Phase 4)'];
 
   return (
     <div className="space-y-1">
-      {upcomingLists[activeTab].map((entry) => (
+      {upcomingLists.map((entry) => (
         <div
           key={entry}
           className="rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)]"
@@ -252,12 +289,39 @@ interface MainWorkspaceProps {
   }) => Promise<void>;
   onStopChatStream: () => void;
   onBranchFromMessage: (messageId: string) => Promise<void>;
+  activeProject: ProjectWorkspace | null;
+  activeProjectGitStatus?: ProjectGitStatus;
+  harnesses: HarnessDefinition[];
+  harnessHealthMap: Map<string, HarnessHealthInfo>;
+  ptySessions: PtySessionInfo[];
+  onCreateProject: (input: {
+    name: string;
+    kind: ProjectKind;
+    rootPath: string;
+  }) => Promise<void>;
+  onHarnessesChanged: () => void;
+  onRefreshHarnessHealth: () => void;
 }
 
 export function MainWorkspaceContent(props: MainWorkspaceProps) {
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
+
+  if (props.activeTab === 'harnesses') {
+    return (
+      <HarnessWorkspaceView
+        project={props.activeProject}
+        gitStatus={props.activeProjectGitStatus}
+        harnesses={props.harnesses}
+        healthMap={props.harnessHealthMap}
+        ptySessions={props.ptySessions}
+        onCreateProject={props.onCreateProject}
+        onHarnessesChanged={props.onHarnessesChanged}
+        onRefreshHealth={props.onRefreshHarnessHealth}
+      />
+    );
+  }
 
   if (props.activeTab === 'chat') {
     const childBranches = props.activeChatSession
@@ -321,19 +385,11 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
   }
 
   const upcomingMeta = {
-    harnesses: {
-      title: 'Agent Harness Workspace',
-      phase: 'Phase 3',
-      description:
-        'Bionic-style Code & Work project workspaces with pluggable adapters for OpenCode, Hermes, and custom CLI harnesses (hybrid embedded PTY with flatpak-spawn --host + structured protocol UI).'
-    },
-    server: {
-      title: 'Local Server & Traffic Inspector',
-      phase: 'Phase 4',
-      description:
-        'Manage local Ollama daemon environment variables and inspect live /api/* and /v1/* traffic routed from agent harnesses through Ollama Studio’s built-in inspecting proxy.'
-    }
-  }[props.activeTab];
+    title: 'Local Server & Traffic Inspector',
+    phase: 'Phase 4',
+    description:
+      'Manage local Ollama daemon environment variables and inspect live /api/* and /v1/* traffic routed from agent harnesses through Ollama Studio’s built-in inspecting proxy.'
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -383,18 +439,40 @@ export function RightInspectorContent({
   activeTab,
   hardwareInfo,
   activeChatSession,
+  activeProject,
+  activeProjectGitStatus,
+  harnesses,
+  harnessHealthMap,
   onModelMutated,
-  onUpdateChatSession
+  onUpdateChatSession,
+  onRefreshProjectMeta
 }: {
   activeTab: NavigationTab;
   hardwareInfo?: HardwareInfo;
   activeChatSession: ChatSession | null;
+  activeProject: ProjectWorkspace | null;
+  activeProjectGitStatus?: ProjectGitStatus;
+  harnesses: HarnessDefinition[];
+  harnessHealthMap: Map<string, HarnessHealthInfo>;
   onModelMutated: () => void;
   onUpdateChatSession: (patch: {
     systemPrompt?: string;
     params?: Partial<ChatInferenceParams>;
   }) => Promise<void>;
+  onRefreshProjectMeta: () => void;
 }) {
+  if (activeTab === 'harnesses') {
+    return (
+      <HarnessInspector
+        project={activeProject}
+        gitStatus={activeProjectGitStatus}
+        harnesses={harnesses}
+        healthMap={harnessHealthMap}
+        onRefreshProjectMeta={onRefreshProjectMeta}
+      />
+    );
+  }
+
   if (activeTab === 'chat') {
     return (
       <ChatParametersInspector

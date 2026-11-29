@@ -1,0 +1,776 @@
+import { useEffect, useState } from 'react';
+import {
+  Briefcase,
+  Check,
+  Code2,
+  Copy,
+  FileCode2,
+  FolderOpen,
+  GitBranch,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Terminal,
+  Trash2,
+  Wrench,
+  X
+} from 'lucide-react';
+import type {
+  HarnessDefinition,
+  HarnessHealthInfo,
+  ProjectConfigPreview,
+  ProjectGitStatus,
+  ProjectKind,
+  ProjectWorkspace,
+  PtySessionInfo
+} from '@shared/types/harnesses';
+import { cn } from '@renderer/lib/cn';
+import { useAppStore } from '@renderer/store/useAppStore';
+import { clearPtyBuffer } from './ptyBuffer';
+import { TerminalPane } from './TerminalPane';
+
+interface HarnessWorkspaceViewProps {
+  project: ProjectWorkspace | null;
+  gitStatus?: ProjectGitStatus;
+  harnesses: HarnessDefinition[];
+  healthMap: Map<string, HarnessHealthInfo>;
+  ptySessions: PtySessionInfo[];
+  onCreateProject: (input: {
+    name: string;
+    kind: ProjectKind;
+    rootPath: string;
+  }) => Promise<void>;
+  onHarnessesChanged: () => void;
+  onRefreshHealth: () => void;
+}
+
+export function HarnessWorkspaceView({
+  project,
+  gitStatus,
+  harnesses,
+  healthMap,
+  ptySessions,
+  onCreateProject,
+  onHarnessesChanged,
+  onRefreshHealth
+}: HarnessWorkspaceViewProps) {
+  const selectedModel = useAppStore((s) => s.selectedModel);
+  const selectedHarnessId = useAppStore((s) => s.selectedHarnessId);
+  const setSelectedHarnessId = useAppStore((s) => s.setSelectedHarnessId);
+  const activePtySessionId = useAppStore((s) => s.activePtySessionId);
+  const setActivePtySessionId = useAppStore((s) => s.setActivePtySessionId);
+  const addPtySession = useAppStore((s) => s.addPtySession);
+  const removePtySession = useAppStore((s) => s.removePtySession);
+
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [launching, setLaunching] = useState(false);
+
+  // Project Config Sync Modal state
+  const [configPreview, setConfigPreview] = useState<ProjectConfigPreview | null>(null);
+  const [configSyncMsg, setConfigSyncMsg] = useState<string | null>(null);
+
+  // Custom Harness Builder Modal state
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customBinary, setCustomBinary] = useState('');
+  const [customArgs, setCustomArgs] = useState('--model {{model}}');
+  const [customDesc, setCustomDesc] = useState('');
+  const [customEnvText, setCustomEnvText] = useState(
+    'OLLAMA_HOST={{ollamaUrl}}\nOPENAI_BASE_URL={{baseUrl}}\nOPENAI_API_KEY={{apiKey}}'
+  );
+  const [copiedHint, setCopiedHint] = useState<string | null>(null);
+
+  // Sync selected harness with project's default when switching projects
+  useEffect(() => {
+    if (project?.defaultHarnessId) {
+      setSelectedHarnessId(project.defaultHarnessId);
+    }
+  }, [project?.id, project?.defaultHarnessId, setSelectedHarnessId]);
+
+  const projectSessions = project
+    ? ptySessions.filter((s) => s.projectId === project.id)
+    : [];
+
+  // Keep active PTY tab aligned to current project
+  useEffect(() => {
+    if (!project) return;
+    if (
+      projectSessions.length > 0 &&
+      !projectSessions.some((s) => s.sessionId === activePtySessionId)
+    ) {
+      setActivePtySessionId(projectSessions[projectSessions.length - 1].sessionId);
+    }
+  }, [activePtySessionId, project, projectSessions, setActivePtySessionId]);
+
+  const activeHarness =
+    harnesses.find((h) => h.id === selectedHarnessId) ?? harnesses[0];
+  const activeHealth = activeHarness ? healthMap.get(activeHarness.id) : undefined;
+  const activeTabSession = projectSessions.find(
+    (s) => s.sessionId === activePtySessionId
+  );
+
+  const handleQuickCreateProject = async (kind: ProjectKind) => {
+    const picked = await window.ollamaStudio.pickDirectory();
+    if (!picked) return;
+    const name = picked.split('/').filter(Boolean).pop() ?? 'Project';
+    await onCreateProject({ name, kind, rootPath: picked });
+  };
+
+  const handleLaunchHarness = async (overrideHarnessId?: string) => {
+    if (!project) return;
+    const targetHarnessId = overrideHarnessId ?? activeHarness?.id ?? 'shell';
+    const providerId = selectedModel?.providerId ?? 'ollama-host:local-default';
+    const modelId = selectedModel?.id ?? '';
+
+    setLaunching(true);
+    setLaunchError(null);
+    try {
+      const session = await window.ollamaStudio.launchHarnessPty({
+        projectId: project.id,
+        harnessId: targetHarnessId,
+        providerId,
+        modelId,
+        hostId: selectedModel?.hostId
+      });
+      addPtySession(session);
+    } catch (err) {
+      setLaunchError(err instanceof Error ? err.message : 'Failed to launch harness');
+    } finally {
+      setLaunching(false);
+    }
+  };
+
+  const handleCloseTab = async (sessionId: string) => {
+    await window.ollamaStudio.killPtySession(sessionId);
+    clearPtyBuffer(sessionId);
+    removePtySession(sessionId);
+  };
+
+  const handleRelaunchActiveTab = async () => {
+    if (!activeTabSession) {
+      await handleLaunchHarness();
+      return;
+    }
+    const harnessId = activeTabSession.harnessId;
+    await handleCloseTab(activeTabSession.sessionId);
+    await handleLaunchHarness(harnessId);
+  };
+
+  const handleOpenConfigPreview = async () => {
+    if (!project || !activeHarness) return;
+    setLaunchError(null);
+    setConfigSyncMsg(null);
+    try {
+      const preview = await window.ollamaStudio.previewProjectConfigSync({
+        projectId: project.id,
+        harnessId: activeHarness.id,
+        providerId: selectedModel?.providerId ?? 'ollama-host:local-default',
+        modelId: selectedModel?.id ?? 'llama3.2:latest',
+        hostId: selectedModel?.hostId
+      });
+      setConfigPreview(preview);
+    } catch (err) {
+      setLaunchError(err instanceof Error ? err.message : 'Config preview failed');
+    }
+  };
+
+  const handleApplyConfigSync = async () => {
+    if (!project || !activeHarness) return;
+    try {
+      const res = await window.ollamaStudio.applyProjectConfigSync({
+        projectId: project.id,
+        harnessId: activeHarness.id,
+        providerId: selectedModel?.providerId ?? 'ollama-host:local-default',
+        modelId: selectedModel?.id ?? 'llama3.2:latest',
+        hostId: selectedModel?.hostId
+      });
+      setConfigPreview(null);
+      setConfigSyncMsg(`Wrote project config to ${res.filePath}`);
+      setTimeout(() => setConfigSyncMsg(null), 4000);
+    } catch (err) {
+      setLaunchError(err instanceof Error ? err.message : 'Failed to write config');
+    }
+  };
+
+  const handleSaveCustomHarness = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customName.trim() || !customBinary.trim()) return;
+
+    const envTemplate: Record<string, string> = {};
+    for (const rawLine of customEnvText.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || !line.includes('=')) continue;
+      const idx = line.indexOf('=');
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if (k) envTemplate[k] = v;
+    }
+
+    const argsTemplate = customArgs
+      .trim()
+      .split(/\s+/)
+      .filter((part) => part.length > 0);
+
+    const saved = await window.ollamaStudio.saveCustomHarness({
+      name: customName.trim(),
+      binary: customBinary.trim(),
+      description: customDesc.trim() || undefined,
+      argsTemplate,
+      envTemplate
+    });
+
+    setCustomName('');
+    setCustomBinary('');
+    setCustomDesc('');
+    setCustomModalOpen(false);
+    setSelectedHarnessId(saved.id);
+    onHarnessesChanged();
+  };
+
+  // Empty state: no project selected
+  if (!project) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-2xl space-y-5 text-center">
+          <div>
+            <h1 className="text-lg font-semibold text-[var(--text-primary)]">
+              Agent Harness Workspace
+            </h1>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Organize your autonomous workflows into Bionic-style <strong>Code</strong>{' '}
+              and <strong>Work</strong> projects, powered by any local Ollama or Cloud AI
+              model and any agent harness (OpenCode, Hermes, Aider, Claude Code, or your
+              own CLI).
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => void handleQuickCreateProject('code')}
+              className="flex flex-col items-start rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                <Code2 className="h-5 w-5" />
+              </div>
+              <div className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+                Open Code Project
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                Bind a local git repository with live branch tracking, file tree, and
+                coding harnesses like OpenCode, Aider, or Claude Code.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleQuickCreateProject('work')}
+              className="flex flex-col items-start rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+                <Briefcase className="h-5 w-5" />
+              </div>
+              <div className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+                Open Work Project
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                Bind a folder for research, notes, documents, or persistent autonomous
+                assistants like Hermes Agent.
+              </p>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex h-full flex-col">
+      {/* Top Project & Harness Launch Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase',
+              project.kind === 'code'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'bg-emerald-500/15 text-emerald-400'
+            )}
+          >
+            {project.kind === 'code' ? (
+              <Code2 className="h-3 w-3" />
+            ) : (
+              <Briefcase className="h-3 w-3" />
+            )}
+            {project.kind}
+          </span>
+          <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+            {project.name}
+          </span>
+          <span
+            title={project.rootPath}
+            className="hidden max-w-60 truncate font-mono text-[11px] text-[var(--text-muted)] xl:inline"
+          >
+            {project.rootPath}
+          </span>
+          {gitStatus?.isGitRepo && gitStatus.branch && (
+            <span className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+              <GitBranch className="h-3 w-3 text-[var(--accent)]" />
+              {gitStatus.branch}
+              {gitStatus.dirtyCount > 0 && (
+                <span className="text-amber-400">*{gitStatus.dirtyCount}</span>
+              )}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Harness Selector */}
+          <select
+            value={activeHarness?.id ?? 'opencode'}
+            onChange={(e) => setSelectedHarnessId(e.target.value)}
+            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {harnesses.map((h) => {
+              const installed = healthMap.get(h.id)?.installed;
+              return (
+                <option key={h.id} value={h.id}>
+                  {installed ? '● ' : '○ '}
+                  {h.name}
+                </option>
+              );
+            })}
+          </select>
+
+          <button
+            type="button"
+            disabled={launching}
+            onClick={() => void handleLaunchHarness()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Launch
+          </button>
+
+          {activeTabSession && (
+            <button
+              type="button"
+              onClick={() => void handleRelaunchActiveTab()}
+              title="Restart active tab with currently selected model"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Relaunch
+            </button>
+          )}
+
+          {activeHarness?.supportsProjectConfigSync && (
+            <button
+              type="button"
+              onClick={() => void handleOpenConfigPreview()}
+              title={`Opt-in: write ${activeHarness.projectConfigFile} to project directory`}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+            >
+              <FileCode2 className="h-3.5 w-3.5" />
+              Sync Config
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setCustomModalOpen(true)}
+            title="Add or manage custom CLI harnesses"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            Custom
+          </button>
+        </div>
+      </div>
+
+      {/* Notices */}
+      {launchError && (
+        <div className="flex shrink-0 items-center justify-between border-b border-red-500/30 bg-red-500/10 px-4 py-1.5 text-xs text-red-400">
+          <span>{launchError}</span>
+          <button type="button" onClick={() => setLaunchError(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      {configSyncMsg && (
+        <div className="flex shrink-0 items-center justify-between border-b border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs text-emerald-400">
+          <span>{configSyncMsg}</span>
+          <button type="button" onClick={() => setConfigSyncMsg(null)}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Multi-Tab Terminal Strip */}
+      {projectSessions.length > 0 && (
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-rail)] px-2 py-1">
+          {projectSessions.map((sess) => {
+            const isActive = sess.sessionId === activePtySessionId;
+            return (
+              <div
+                key={sess.sessionId}
+                onClick={() => setActivePtySessionId(sess.sessionId)}
+                className={cn(
+                  'group flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
+                  isActive
+                    ? 'border-[var(--accent)]/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                    sess.status === 'running'
+                      ? 'bg-[var(--success)]'
+                      : 'bg-[var(--text-muted)]'
+                  )}
+                />
+                <span className="font-medium">{sess.harnessName}</span>
+                {sess.modelId && (
+                  <span className="max-w-32 truncate font-mono text-[10px] text-[var(--text-muted)]">
+                    · {sess.modelId}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleCloseTab(sess.sessionId);
+                  }}
+                  title="Close & terminate session"
+                  className="ml-0.5 rounded p-0.5 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => void handleLaunchHarness('shell')}
+            title="Open pre-configured Project Shell tab"
+            className="ml-1 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <Plus className="h-3 w-3" />
+            Shell
+          </button>
+        </div>
+      )}
+
+      {/* Embedded Terminal Stage or Ready-to-Launch Card */}
+      <div className="relative min-h-0 flex-1 bg-[var(--bg-rail)]">
+        {projectSessions.length === 0 ? (
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="w-full max-w-xl space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-[var(--accent)]" />
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                      {activeHarness?.name ?? 'Select a Harness'}
+                    </h2>
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                        activeHealth?.installed
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-400'
+                      )}
+                    >
+                      {activeHealth?.installed ? 'Installed on Host' : 'Not Detected'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {activeHarness?.description}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onRefreshHealth}
+                  title="Re-scan host harnesses"
+                  className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Active Model</span>
+                  <span className="font-mono text-[var(--text-primary)]">
+                    {selectedModel
+                      ? `${selectedModel.displayName} (${selectedModel.providerName})`
+                      : 'None selected (choose in top bar)'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Config Mode</span>
+                  <span className="text-[var(--text-primary)]">
+                    Ephemeral env injection (non-destructive default)
+                  </span>
+                </div>
+              </div>
+
+              {!activeHealth?.installed && activeHarness && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs space-y-1.5">
+                  <div className="font-medium text-amber-300">
+                    <code>{activeHarness.binary}</code> was not found on your host PATH
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded bg-[var(--bg-rail)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)]">
+                    <span className="truncate">{activeHarness.installHint}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(activeHarness.installHint);
+                        setCopiedHint(activeHarness.id);
+                        setTimeout(() => setCopiedHint(null), 1500);
+                      }}
+                      className="shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      {copiedHint === activeHarness.id ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={launching}
+                  onClick={() => void handleLaunchHarness()}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Launch {activeHarness?.name}
+                </button>
+                <button
+                  type="button"
+                  disabled={launching}
+                  onClick={() => void handleLaunchHarness('shell')}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Open Project Shell
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          projectSessions.map((sess) => (
+            <TerminalPane
+              key={sess.sessionId}
+              sessionId={sess.sessionId}
+              visible={sess.sessionId === activePtySessionId}
+            />
+          ))
+        )}
+      </div>
+
+      {/* Opt-In Project Config Sync Preview Modal */}
+      {configPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-2xl rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Write Project Config ({configPreview.relativePath})
+                </h3>
+                <p className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                  {configPreview.filePath}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfigPreview(null)}
+                className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <div className="mb-1 text-[11px] font-medium text-[var(--text-muted)]">
+                  Current File {configPreview.exists ? '' : '(Does not exist)'}
+                </div>
+                <pre className="max-h-64 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-rail)] p-3 font-mono text-[11px] text-[var(--text-secondary)]">
+                  {configPreview.currentContent ?? '// New file will be created'}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-medium text-[var(--accent)]">
+                  Proposed Content
+                </div>
+                <pre className="max-h-64 overflow-auto rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-rail)] p-3 font-mono text-[11px] text-[var(--text-primary)]">
+                  {configPreview.nextContent}
+                </pre>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfigPreview(null)}
+                className="rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleApplyConfigSync()}
+                className="rounded-md bg-[var(--accent)] px-4 py-1.5 text-xs font-medium text-white hover:opacity-90"
+              >
+                Write {configPreview.relativePath}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom CLI Harness Builder Modal */}
+      {customModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-xl rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                Custom CLI Harness Builder
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCustomModalOpen(false)}
+                className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveCustomHarness(e)} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Display Name</span>
+                  <input
+                    type="text"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    placeholder="e.g. Goose / OpenClaw / Codex"
+                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Host Binary</span>
+                  <input
+                    type="text"
+                    value={customBinary}
+                    onChange={(e) => setCustomBinary(e.target.value)}
+                    placeholder="e.g. goose"
+                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Arguments Template (placeholders: <code>{'{{model}}'}</code>,{' '}
+                  <code>{'{{baseUrl}}'}</code>, <code>{'{{projectDir}}'}</code>)
+                </span>
+                <input
+                  type="text"
+                  value={customArgs}
+                  onChange={(e) => setCustomArgs(e.target.value)}
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Ephemeral Environment Variables (one KEY=VALUE per line)
+                </span>
+                <textarea
+                  rows={3}
+                  value={customEnvText}
+                  onChange={(e) => setCustomEnvText(e.target.value)}
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">Description</span>
+                <input
+                  type="text"
+                  value={customDesc}
+                  onChange={(e) => setCustomDesc(e.target.value)}
+                  placeholder="Optional short description"
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCustomModalOpen(false)}
+                  className="rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!customName.trim() || !customBinary.trim()}
+                  className="rounded-md bg-[var(--accent)] px-4 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40"
+                >
+                  Save Custom Harness
+                </button>
+              </div>
+            </form>
+
+            {harnesses.some((h) => !h.builtIn) && (
+              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1.5">
+                <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase">
+                  Saved Custom Harnesses
+                </div>
+                {harnesses
+                  .filter((h) => !h.builtIn)
+                  .map((custom) => (
+                    <div
+                      key={custom.id}
+                      className="flex items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {custom.name}
+                        </span>{' '}
+                        <code className="font-mono text-[10px] text-[var(--text-muted)]">
+                          ({custom.binary})
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await window.ollamaStudio.deleteCustomHarness(custom.id);
+                          onHarnessesChanged();
+                        }}
+                        className="rounded p-1 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

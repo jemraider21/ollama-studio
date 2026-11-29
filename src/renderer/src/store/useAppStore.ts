@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PtySessionInfo } from '@shared/types/harnesses';
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
@@ -29,6 +30,10 @@ interface AppState {
   pullJobs: PullJob[];
   activeChatSessionId: string | null;
   activeChatStream: ActiveChatStreamState | null;
+  activeProjectId: string | null;
+  selectedHarnessId: string;
+  ptySessions: PtySessionInfo[];
+  activePtySessionId: string | null;
   setActiveTab: (tab: NavigationTab) => void;
   toggleTheme: () => void;
   toggleLeftSidebar: () => void;
@@ -45,6 +50,12 @@ interface AppState {
   appendChatStreamDelta: (streamId: string, delta: string) => void;
   appendChatStreamThinking: (streamId: string, thinkingDelta: string) => void;
   clearChatStream: (streamId?: string) => void;
+  setActiveProjectId: (projectId: string | null) => void;
+  setSelectedHarnessId: (harnessId: string) => void;
+  addPtySession: (session: PtySessionInfo) => void;
+  markPtySessionExited: (sessionId: string, exitCode: number | null) => void;
+  removePtySession: (sessionId: string) => void;
+  setActivePtySessionId: (sessionId: string | null) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -62,6 +73,10 @@ export const useAppStore = create<AppState>((set) => ({
   pullJobs: [],
   activeChatSessionId: null,
   activeChatStream: null,
+  activeProjectId: null,
+  selectedHarnessId: 'opencode',
+  ptySessions: [],
+  activePtySessionId: null,
   setActiveTab: (activeTab) => set({ activeTab }),
   toggleTheme: () =>
     set((state) => {
@@ -117,5 +132,31 @@ export const useAppStore = create<AppState>((set) => ({
         return state;
       }
       return { activeChatStream: null };
-    })
+    }),
+  setActiveProjectId: (activeProjectId) => set({ activeProjectId }),
+  setSelectedHarnessId: (selectedHarnessId) => set({ selectedHarnessId }),
+  addPtySession: (session) =>
+    set((state) => ({
+      ptySessions: [...state.ptySessions, session],
+      activePtySessionId: session.sessionId
+    })),
+  markPtySessionExited: (sessionId, exitCode) =>
+    set((state) => ({
+      ptySessions: state.ptySessions.map((s) =>
+        s.sessionId === sessionId ? { ...s, status: 'exited', exitCode } : s
+      )
+    })),
+  removePtySession: (sessionId) =>
+    set((state) => {
+      const remaining = state.ptySessions.filter((s) => s.sessionId !== sessionId);
+      const nextActive =
+        state.activePtySessionId === sessionId
+          ? (remaining[remaining.length - 1]?.sessionId ?? null)
+          : state.activePtySessionId;
+      return {
+        ptySessions: remaining,
+        activePtySessionId: nextActive
+      };
+    }),
+  setActivePtySessionId: (activePtySessionId) => set({ activePtySessionId })
 }));

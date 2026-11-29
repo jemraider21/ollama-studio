@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ChatStreamEvent } from '@shared/types/chat';
+import type { PtyStreamEvent } from '@shared/types/harnesses';
 import type { OllamaStudioApi } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 
@@ -73,6 +74,41 @@ const api: OllamaStudioApi = {
     ipcRenderer.on('chat:streamEvent', handler);
     return () => {
       ipcRenderer.removeListener('chat:streamEvent', handler);
+    };
+  },
+
+  pickDirectory: (defaultPath) => ipcRenderer.invoke('dialog:pickDirectory', defaultPath),
+  listProjects: () => ipcRenderer.invoke('projects:list'),
+  saveProject: (input) => ipcRenderer.invoke('projects:save', input),
+  deleteProject: (projectId) => ipcRenderer.invoke('projects:delete', projectId),
+  getProjectGitStatus: (rootPath) => ipcRenderer.invoke('projects:gitStatus', rootPath),
+  listProjectFiles: (rootPath, relativeSubdir) =>
+    ipcRenderer.invoke('projects:listFiles', rootPath, relativeSubdir),
+
+  listHarnesses: () => ipcRenderer.invoke('harnesses:list'),
+  saveCustomHarness: (input) => ipcRenderer.invoke('harnesses:saveCustom', input),
+  deleteCustomHarness: (harnessId) => ipcRenderer.invoke('harnesses:deleteCustom', harnessId),
+  detectHarnessHealth: (harnessIds) =>
+    ipcRenderer.invoke('harnesses:detectHealth', harnessIds),
+  previewHarnessLaunch: (input) => ipcRenderer.invoke('harnesses:previewLaunch', input),
+  previewProjectConfigSync: (input) =>
+    ipcRenderer.invoke('harnesses:previewConfigSync', input),
+  applyProjectConfigSync: (input) =>
+    ipcRenderer.invoke('harnesses:applyConfigSync', input),
+
+  launchHarnessPty: (input) => ipcRenderer.invoke('pty:launch', input),
+  listPtySessions: () => ipcRenderer.invoke('pty:list'),
+  writePtyInput: (sessionId, data) => ipcRenderer.invoke('pty:write', sessionId, data),
+  resizePty: (sessionId, cols, rows) =>
+    ipcRenderer.invoke('pty:resize', sessionId, cols, rows),
+  killPtySession: (sessionId) => ipcRenderer.invoke('pty:kill', sessionId),
+  onPtyEvent: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: PtyStreamEvent) => {
+      callback(event);
+    };
+    ipcRenderer.on('pty:event', handler);
+    return () => {
+      ipcRenderer.removeListener('pty:event', handler);
     };
   }
 };

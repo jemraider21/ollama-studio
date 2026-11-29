@@ -1,0 +1,434 @@
+import { execFile } from 'child_process';
+import { randomUUID } from 'crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { promisify } from 'util';
+import type {
+  HarnessDefinition,
+  HarnessHealthInfo,
+  HarnessLaunchContext,
+  HarnessLaunchPreview,
+  HarnessLaunchSpec,
+  ProjectConfigPreview,
+  SaveCustomHarnessInput
+} from '@shared/types/harnesses';
+import { buildHostSpawnCommand, resolveXdgPaths } from '../env/runtime';
+
+const execFileAsync = promisify(execFile);
+
+export const BUILTIN_HARNESSES: HarnessDefinition[] = [
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    description:
+      'Coding-first terminal AI agent harness for inspecting repositories, editing codebases, and running tests.',
+    builtIn: true,
+    modes: ['pty', 'structured'],
+    binary: 'opencode',
+    detectArgs: ['--version'],
+    installHint: 'curl -fsSL https://opencode.ai/install | bash',
+    argsTemplate: [],
+    envTemplate: {
+      OLLAMA_HOST: '{{ollamaUrl}}',
+      OPENAI_BASE_URL: '{{baseUrl}}',
+      OPENAI_API_KEY: '{{apiKey}}',
+      OPENCODE_MODEL: '{{model}}'
+    },
+    supportsProjectConfigSync: true,
+    projectConfigFile: 'opencode.json'
+  },
+  {
+    id: 'hermes',
+    name: 'Hermes Agent',
+    description:
+      'Nous Research persistent, self-improving autonomous agent harness with skills, memory, and local Ollama support.',
+    builtIn: true,
+    modes: ['pty'],
+    binary: 'hermes',
+    detectArgs: ['--version'],
+    installHint: 'pip install hermes-agent   # or: ollama launch hermes',
+    argsTemplate: [],
+    envTemplate: {
+      OLLAMA_HOST: '{{ollamaUrl}}',
+      OPENAI_BASE_URL: '{{baseUrl}}',
+      OPENAI_API_KEY: '{{apiKey}}',
+      HERMES_MODEL: '{{model}}'
+    },
+    supportsProjectConfigSync: false
+  },
+  {
+    id: 'aider',
+    name: 'Aider',
+    description:
+      'Git-aware terminal AI pair programmer supporting local Ollama and Cloud AI models.',
+    builtIn: true,
+    modes: ['pty'],
+    binary: 'aider',
+    detectArgs: ['--version'],
+    installHint: 'pipx install aider-chat',
+    argsTemplate: ['--model', '{{aiderModel}}'],
+    envTemplate: {
+      OLLAMA_API_BASE: '{{ollamaUrl}}',
+      OPENAI_API_BASE: '{{baseUrl}}',
+      OPENAI_API_KEY: '{{apiKey}}'
+    },
+    supportsProjectConfigSync: false
+  },
+  {
+    id: 'claude-code',
+    name: 'Claude Code',
+    description:
+      'Agentic coding CLI supporting Anthropic Cloud API and Ollama Anthropic-compatible endpoints.',
+    builtIn: true,
+    modes: ['pty'],
+    binary: 'claude',
+    detectArgs: ['--version'],
+    installHint: 'npm install -g @anthropic-ai/claude-code',
+    argsTemplate: ['--model', '{{model}}'],
+    envTemplate: {
+      ANTHROPIC_BASE_URL: '{{anthropicBaseUrl}}',
+      ANTHROPIC_API_KEY: '{{apiKey}}',
+      OLLAMA_HOST: '{{ollamaUrl}}'
+    },
+    supportsProjectConfigSync: false
+  },
+  {
+    id: 'shell',
+    name: 'Project Shell (bash)',
+    description:
+      'Interactive Linux shell pre-configured with OLLAMA_HOST, OPENAI_BASE_URL, and your selected model env vars.',
+    builtIn: true,
+    modes: ['pty'],
+    binary: 'bash',
+    detectArgs: ['--version'],
+    installHint: 'Pre-installed on Linux',
+    argsTemplate: ['-l'],
+    envTemplate: {
+      OLLAMA_HOST: '{{ollamaUrl}}',
+      OPENAI_BASE_URL: '{{baseUrl}}',
+      OLLAMA_STUDIO_MODEL: '{{model}}',
+      OLLAMA_STUDIO_PROVIDER: '{{providerName}}'
+    },
+    supportsProjectConfigSync: false
+  }
+];
+
+export function interpolateTemplate(
+  template: string,
+  variables: Record<string, string>
+): string {
+  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key: string) => {
+    return variables[key] ?? '';
+  });
+}
+
+export function buildTemplateVariables(ctx: HarnessLaunchContext): Record<string, string> {
+  const isOllama = ctx.providerType === 'ollama-host';
+  const effectiveApiKey = ctx.apiKey || (isOllama ? 'ollama' : '');
+  const aiderModel = isOllama
+    ? `ollama_chat/${ctx.modelId}`
+    : ctx.providerType === 'anthropic'
+      ? `anthropic/${ctx.modelId}`
+      : ctx.providerType === 'google-gemini'
+        ? `gemini/${ctx.modelId}`
+        : `openai/${ctx.modelId}`;
+
+  const anthropicBaseUrl = isOllama
+    ? ctx.ollamaUrl
+    : ctx.providerType === 'anthropic'
+      ? ctx.baseUrl.replace(/\/v1\/?$/, '')
+      : ctx.baseUrl;
+
+  return {
+    model: ctx.modelId,
+    aiderModel,
+    baseUrl: ctx.baseUrl,
+    ollamaUrl: ctx.ollamaUrl,
+    anthropicBaseUrl,
+    apiKey: effectiveApiKey,
+    projectDir: ctx.projectDir,
+    providerName: ctx.providerName,
+    providerId: ctx.providerId
+  };
+}
+
+export function buildHarnessLaunchSpec(
+  harness: HarnessDefinition,
+  ctx: HarnessLaunchContext
+): HarnessLaunchSpec {
+  const vars = buildTemplateVariables(ctx);
+  const args = harness.argsTemplate
+    .map((arg) => interpolateTemplate(arg, vars))
+    .filter((arg) => arg.length > 0);
+
+  const env: Record<string, string> = {};
+  for (const [key, valueTemplate] of Object.entries(harness.envTemplate)) {
+    const resolved = interpolateTemplate(valueTemplate, vars);
+    if (resolved.length > 0) {
+      env[key] = resolved;
+    }
+  }
+
+  // Always expose Ollama Studio metadata vars for scripts/custom harnesses
+  env.OLLAMA_STUDIO_MODEL = ctx.modelId;
+  env.OLLAMA_STUDIO_PROVIDER = ctx.providerName;
+
+  if (ctx.providerType === 'anthropic' && ctx.apiKey) {
+    env.ANTHROPIC_API_KEY = ctx.apiKey;
+  } else if (ctx.providerType === 'google-gemini' && ctx.apiKey) {
+    env.GEMINI_API_KEY = ctx.apiKey;
+  }
+
+  if (ctx.extraEnv) {
+    for (const [k, v] of Object.entries(ctx.extraEnv)) {
+      if (k.trim()) env[k.trim()] = v;
+    }
+  }
+
+  return {
+    command: harness.binary,
+    args,
+    env,
+    cwd: ctx.projectDir
+  };
+}
+
+export function maskLaunchEnv(env: Record<string, string>): Record<string, string> {
+  const masked: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    const sensitive = /(KEY|TOKEN|SECRET|PASSWORD)/i.test(key);
+    if (sensitive && value !== 'ollama' && value.length > 6) {
+      masked[key] = `${value.slice(0, 4)}••••${value.slice(-3)}`;
+    } else {
+      masked[key] = value;
+    }
+  }
+  return masked;
+}
+
+export function buildOpenCodeConfigContent(
+  ctx: HarnessLaunchContext,
+  existingRaw: string | null
+): string {
+  let baseObj: Record<string, unknown> = {
+    $schema: 'https://opencode.ai/config.json'
+  };
+  if (existingRaw) {
+    try {
+      const parsed = JSON.parse(existingRaw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        baseObj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Keep clean default if existing JSON is malformed
+    }
+  }
+
+  const isOllama = ctx.providerType === 'ollama-host';
+  const providerKey = isOllama ? 'ollama' : ctx.providerId;
+  const existingProviders =
+    (baseObj.provider as Record<string, unknown> | undefined) ?? {};
+
+  const nextObj: Record<string, unknown> = {
+    ...baseObj,
+    model: `${providerKey}/${ctx.modelId}`,
+    provider: {
+      ...existingProviders,
+      [providerKey]: {
+        npm: '@ai-sdk/openai-compatible',
+        name: ctx.providerName,
+        options: {
+          baseURL: ctx.baseUrl
+        },
+        models: {
+          [ctx.modelId]: {
+            name: ctx.modelId
+          }
+        }
+      }
+    }
+  };
+
+  return `${JSON.stringify(nextObj, null, 2)}\n`;
+}
+
+export class HarnessRegistry {
+  private readonly configDir: string;
+  private readonly customPath: string;
+
+  constructor(configDir?: string) {
+    this.configDir = configDir ?? resolveXdgPaths().configDir;
+    this.customPath = join(this.configDir, 'harnesses.json');
+  }
+
+  private readCustom(): HarnessDefinition[] {
+    if (!existsSync(this.customPath)) return [];
+    try {
+      const parsed = JSON.parse(readFileSync(this.customPath, 'utf-8')) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return (parsed as HarnessDefinition[]).map((item) => ({ ...item, builtIn: false }));
+    } catch {
+      return [];
+    }
+  }
+
+  private writeCustom(items: HarnessDefinition[]): void {
+    mkdirSync(this.configDir, { recursive: true });
+    writeFileSync(this.customPath, JSON.stringify(items, null, 2), 'utf-8');
+  }
+
+  listHarnesses(): HarnessDefinition[] {
+    return [...BUILTIN_HARNESSES, ...this.readCustom()];
+  }
+
+  getHarness(harnessId: string): HarnessDefinition | null {
+    return this.listHarnesses().find((h) => h.id === harnessId) ?? null;
+  }
+
+  saveCustomHarness(input: SaveCustomHarnessInput): HarnessDefinition {
+    const customs = this.readCustom();
+    const id = input.id?.trim() || `custom-${randomUUID().slice(0, 8)}`;
+
+    if (BUILTIN_HARNESSES.some((b) => b.id === id)) {
+      throw new Error('Cannot overwrite a built-in harness adapter.');
+    }
+
+    const saved: HarnessDefinition = {
+      id,
+      name: input.name.trim() || 'Custom Harness',
+      description: input.description?.trim() || 'User-defined CLI agent harness',
+      builtIn: false,
+      modes: ['pty'],
+      binary: input.binary.trim(),
+      detectArgs: input.detectArgs && input.detectArgs.length > 0 ? input.detectArgs : ['--version'],
+      installHint: input.installHint?.trim() || `Ensure "${input.binary.trim()}" is on your host PATH.`,
+      argsTemplate: input.argsTemplate ?? [],
+      envTemplate: input.envTemplate ?? {
+        OLLAMA_HOST: '{{ollamaUrl}}',
+        OPENAI_BASE_URL: '{{baseUrl}}',
+        OPENAI_API_KEY: '{{apiKey}}'
+      },
+      supportsProjectConfigSync: false
+    };
+
+    const idx = customs.findIndex((c) => c.id === id);
+    if (idx >= 0) {
+      customs[idx] = saved;
+    } else {
+      customs.push(saved);
+    }
+
+    this.writeCustom(customs);
+    return saved;
+  }
+
+  deleteCustomHarness(harnessId: string): void {
+    if (BUILTIN_HARNESSES.some((b) => b.id === harnessId)) {
+      throw new Error('Built-in harnesses cannot be deleted.');
+    }
+    const remaining = this.readCustom().filter((c) => c.id !== harnessId);
+    this.writeCustom(remaining);
+  }
+
+  buildPreview(harnessId: string, ctx: HarnessLaunchContext): HarnessLaunchPreview {
+    const harness = this.getHarness(harnessId);
+    if (!harness) throw new Error(`Unknown harness "${harnessId}"`);
+    const spec = buildHarnessLaunchSpec(harness, ctx);
+    return {
+      command: spec.command,
+      args: spec.args,
+      cwd: spec.cwd,
+      maskedEnv: maskLaunchEnv(spec.env)
+    };
+  }
+
+  previewProjectConfigSync(
+    harnessId: string,
+    ctx: HarnessLaunchContext
+  ): ProjectConfigPreview {
+    const harness = this.getHarness(harnessId);
+    if (!harness) throw new Error(`Unknown harness "${harnessId}"`);
+    if (!harness.supportsProjectConfigSync || !harness.projectConfigFile) {
+      throw new Error(
+        `"${harness.name}" uses ephemeral environment injection and does not define a project config file.`
+      );
+    }
+
+    const relativePath = harness.projectConfigFile;
+    const filePath = join(ctx.projectDir, relativePath);
+    const exists = existsSync(filePath);
+    const currentContent = exists ? readFileSync(filePath, 'utf-8') : null;
+    const nextContent = buildOpenCodeConfigContent(ctx, currentContent);
+
+    return {
+      harnessId: harness.id,
+      filePath,
+      relativePath,
+      exists,
+      currentContent,
+      nextContent
+    };
+  }
+
+  applyProjectConfigSync(
+    harnessId: string,
+    ctx: HarnessLaunchContext
+  ): { filePath: string } {
+    const preview = this.previewProjectConfigSync(harnessId, ctx);
+    writeFileSync(preview.filePath, preview.nextContent, 'utf-8');
+    return { filePath: preview.filePath };
+  }
+
+  async detectHealth(harnessIds?: string[]): Promise<HarnessHealthInfo[]> {
+    const all = this.listHarnesses();
+    const targets = harnessIds?.length
+      ? all.filter((h) => harnessIds.includes(h.id))
+      : all;
+
+    return Promise.all(
+      targets.map(async (harness): Promise<HarnessHealthInfo> => {
+        try {
+          const whichCmd = buildHostSpawnCommand('which', [harness.binary]);
+          const { stdout } = await execFileAsync(whichCmd.command, whichCmd.args, {
+            timeout: 2500
+          });
+          const binaryPath = stdout.trim().split('\n')[0]?.trim() || null;
+          if (!binaryPath) {
+            return { harnessId: harness.id, installed: false, binaryPath: null, version: null };
+          }
+
+          let version: string | null = null;
+          if (harness.detectArgs.length > 0) {
+            try {
+              const verCmd = buildHostSpawnCommand(harness.binary, harness.detectArgs);
+              const verOut = await execFileAsync(verCmd.command, verCmd.args, {
+                timeout: 3000
+              });
+              const firstLine = (verOut.stdout || verOut.stderr)
+                .trim()
+                .split('\n')[0]
+                ?.trim();
+              version = firstLine ? firstLine.slice(0, 64) : null;
+            } catch {
+              version = null;
+            }
+          }
+
+          return {
+            harnessId: harness.id,
+            installed: true,
+            binaryPath,
+            version
+          };
+        } catch {
+          return {
+            harnessId: harness.id,
+            installed: false,
+            binaryPath: null,
+            version: null
+          };
+        }
+      })
+    );
+  }
+}

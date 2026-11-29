@@ -1,10 +1,17 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type {
   ChatStreamEvent,
   CreateChatSessionInput,
   SendChatMessageInput,
   UpdateChatSessionInput
 } from '@shared/types/chat';
+import type {
+  HarnessLaunchContext,
+  LaunchHarnessPtyInput,
+  PtyStreamEvent,
+  SaveCustomHarnessInput,
+  SaveProjectWorkspaceInput
+} from '@shared/types/harnesses';
 import type { AppRuntimeInfo } from '@shared/types/ipc';
 import type { OllamaHostProfile, PullJob } from '@shared/types/ollama';
 import type { ModelSearchQuery, SaveProviderInput } from '@shared/types/providers';
@@ -17,11 +24,17 @@ import {
   resolveXdgPaths
 } from '../env/runtime';
 import { detectHardwareInfo } from '../hardware/detector';
+import { ProjectStore } from '../harnesses/projectStore';
+import { PtySessionManager } from '../harnesses/ptyManager';
+import { buildHarnessLaunchSpec, HarnessRegistry } from '../harnesses/registry';
+import { getProjectGitStatus, listProjectFiles } from '../harnesses/workspaceInspector';
 import {
   copyOllamaModel,
+  DEFAULT_OLLAMA_HOST,
   deleteOllamaModel,
   listOllamaModels,
   listRunningOllamaModels,
+  normalizeHostUrl,
   pingOllamaHost,
   showOllamaModel,
   unloadOllamaModel
@@ -48,6 +61,74 @@ export function registerIpcHandlers(): void {
   const pullQueue = new PullQueueManager();
   const chatStore = new ChatStore();
   const chatStreamManager = new ChatStreamManager(chatStore, configStore);
+  const projectStore = new ProjectStore();
+  const harnessRegistry = new HarnessRegistry();
+  const ptyManager = new PtySessionManager();
+
+  app.on('before-quit', () => {
+    ptyManager.killAll();
+  });
+
+  const buildLaunchContext = (input: LaunchHarnessPtyInput): HarnessLaunchContext => {
+    const project = projectStore.getProject(input.projectId);
+    if (!project) {
+      throw new Error(`Project "${input.projectId}" not found`);
+    }
+
+    const defaultOllama =
+      configStore.listHosts().find((h) => h.isDefault)?.url ?? DEFAULT_OLLAMA_HOST;
+
+    if (input.providerId.startsWith('ollama-host:')) {
+      const hostId = input.hostId ?? input.providerId.slice('ollama-host:'.length);
+      const host = configStore.listHosts().find((h) => h.id === hostId);
+      const ollamaUrl = normalizeHostUrl(host?.url ?? defaultOllama);
+      return {
+        projectId: project.id,
+        projectDir: project.rootPath,
+        harnessId: input.harnessId,
+        providerId: input.providerId,
+        providerName: host?.name ?? 'Local Ollama',
+        providerType: 'ollama-host',
+        baseUrl: `${ollamaUrl}/v1`,
+        ollamaUrl,
+        modelId: input.modelId,
+        apiKey: null,
+        extraEnv: project.extraEnv,
+        configMode: project.configMode
+      };
+    }
+
+    const provider = configStore
+      .listProviders()
+      .find((p) => p.id === input.providerId);
+    if (!provider) {
+      throw new Error(`Provider "${input.providerId}" not found`);
+    }
+
+    return {
+      projectId: project.id,
+      projectDir: project.rootPath,
+      harnessId: input.harnessId,
+      providerId: provider.id,
+      providerName: provider.name,
+      providerType: provider.type,
+      baseUrl: (provider.baseUrl ?? '').replace(/\/+$/, ''),
+      ollamaUrl: normalizeHostUrl(defaultOllama),
+      modelId: input.modelId,
+      apiKey: configStore.getProviderApiKey(provider.id),
+      extraEnv: project.extraEnv,
+      configMode: project.configMode
+    };
+  };
+
+  // Broadcast live PTY stream output & exit events to all renderer windows
+  ptyManager.subscribe((event: PtyStreamEvent) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('pty:event', event);
+      }
+    }
+  });
 
   const findHostHeaders = (hostUrl?: string): Record<string, string> | undefined => {
     if (!hostUrl) return undefined;
@@ -256,5 +337,125 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('chat:stopStream', (_event, streamId: string) => {
     chatStreamManager.stopStream(streamId);
+  });
+
+  // Phase 3: Agent Harness Workspace (Projects, Adapters, Config Sync & Hybrid PTY)
+  ipcMain.handle('dialog:pickDirectory', async (_event, defaultPath?: string) => {
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Select Project Directory',
+      defaultPath: defaultPath || undefined,
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('projects:list', () => projectStore.listProjects());
+
+  ipcMain.handle('projects:save', (_event, input: SaveProjectWorkspaceInput) =>
+    projectStore.saveProject(input)
+  );
+
+  ipcMain.handle('projects:delete', (_event, projectId: string) => {
+    projectStore.deleteProject(projectId);
+  });
+
+  ipcMain.handle('projects:gitStatus', (_event, rootPath: string) =>
+    getProjectGitStatus(rootPath)
+  );
+
+  ipcMain.handle(
+    'projects:listFiles',
+    (_event, rootPath: string, relativeSubdir?: string) =>
+      listProjectFiles(rootPath, relativeSubdir)
+  );
+
+  ipcMain.handle('harnesses:list', () => harnessRegistry.listHarnesses());
+
+  ipcMain.handle('harnesses:saveCustom', (_event, input: SaveCustomHarnessInput) =>
+    harnessRegistry.saveCustomHarness(input)
+  );
+
+  ipcMain.handle('harnesses:deleteCustom', (_event, harnessId: string) => {
+    harnessRegistry.deleteCustomHarness(harnessId);
+  });
+
+  ipcMain.handle('harnesses:detectHealth', (_event, harnessIds?: string[]) =>
+    harnessRegistry.detectHealth(harnessIds)
+  );
+
+  ipcMain.handle('harnesses:previewLaunch', (_event, input: LaunchHarnessPtyInput) => {
+    const ctx = buildLaunchContext(input);
+    return harnessRegistry.buildPreview(input.harnessId, ctx);
+  });
+
+  ipcMain.handle(
+    'harnesses:previewConfigSync',
+    (_event, input: LaunchHarnessPtyInput) => {
+      const ctx = buildLaunchContext(input);
+      return harnessRegistry.previewProjectConfigSync(input.harnessId, ctx);
+    }
+  );
+
+  ipcMain.handle(
+    'harnesses:applyConfigSync',
+    (_event, input: LaunchHarnessPtyInput) => {
+      const ctx = buildLaunchContext(input);
+      return harnessRegistry.applyProjectConfigSync(input.harnessId, ctx);
+    }
+  );
+
+  ipcMain.handle('pty:launch', (_event, input: LaunchHarnessPtyInput) => {
+    const harness = harnessRegistry.getHarness(input.harnessId);
+    if (!harness) {
+      throw new Error(`Unknown harness "${input.harnessId}"`);
+    }
+    const ctx = buildLaunchContext(input);
+    const spec = buildHarnessLaunchSpec(harness, ctx);
+
+    // Remember project's last-used harness & model automatically
+    const project = projectStore.getProject(input.projectId);
+    if (project) {
+      projectStore.saveProject({
+        id: project.id,
+        name: project.name,
+        kind: project.kind,
+        rootPath: project.rootPath,
+        defaultHarnessId: input.harnessId,
+        defaultProviderId: input.providerId,
+        defaultModelId: input.modelId,
+        configMode: project.configMode,
+        extraEnv: project.extraEnv
+      });
+    }
+
+    return ptyManager.launch({
+      projectId: input.projectId,
+      harnessId: harness.id,
+      harnessName: harness.name,
+      modelId: input.modelId,
+      providerName: ctx.providerName,
+      spec,
+      cols: input.cols,
+      rows: input.rows
+    });
+  });
+
+  ipcMain.handle('pty:list', () => ptyManager.listSessions());
+
+  ipcMain.handle('pty:write', (_event, sessionId: string, data: string) => {
+    ptyManager.writeInput(sessionId, data);
+  });
+
+  ipcMain.handle(
+    'pty:resize',
+    (_event, sessionId: string, cols: number, rows: number) => {
+      ptyManager.resize(sessionId, cols, rows);
+    }
+  );
+
+  ipcMain.handle('pty:kill', (_event, sessionId: string) => {
+    ptyManager.killSession(sessionId);
   });
 }
