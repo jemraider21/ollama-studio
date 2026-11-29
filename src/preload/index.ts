@@ -24,6 +24,8 @@ const api: OllamaStudioApi = {
     ipcRenderer.invoke('ollama:listRunningModels', hostUrl),
   unloadModel: (modelName, hostUrl) =>
     ipcRenderer.invoke('ollama:unloadModel', modelName, hostUrl),
+  loadTunedModel: (input) => ipcRenderer.invoke('ollama:loadTunedModel', input),
+  createTunedModel: (input) => ipcRenderer.invoke('ollama:createTunedModel', input),
   deleteModel: (modelName, hostUrl) =>
     ipcRenderer.invoke('ollama:deleteModel', modelName, hostUrl),
   copyModel: (source, destination, hostUrl) =>

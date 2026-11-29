@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { PtySessionInfo } from '@shared/types/harnesses';
+import type { AgentActivityStatus, PtySessionInfo } from '@shared/types/harnesses';
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
@@ -53,6 +53,11 @@ interface AppState {
   setActiveProjectId: (projectId: string | null) => void;
   setSelectedHarnessId: (harnessId: string) => void;
   addPtySession: (session: PtySessionInfo) => void;
+  updatePtySessionStatus: (
+    sessionId: string,
+    activityStatus: AgentActivityStatus,
+    statusReason?: string
+  ) => void;
   markPtySessionExited: (sessionId: string, exitCode: number | null) => void;
   removePtySession: (sessionId: string) => void;
   setActivePtySessionId: (sessionId: string | null) => void;
@@ -140,10 +145,25 @@ export const useAppStore = create<AppState>((set) => ({
       ptySessions: [...state.ptySessions, session],
       activePtySessionId: session.sessionId
     })),
+  updatePtySessionStatus: (sessionId, activityStatus, statusReason) =>
+    set((state) => ({
+      ptySessions: state.ptySessions.map((s) =>
+        s.sessionId === sessionId ? { ...s, activityStatus, statusReason } : s
+      )
+    })),
   markPtySessionExited: (sessionId, exitCode) =>
     set((state) => ({
       ptySessions: state.ptySessions.map((s) =>
-        s.sessionId === sessionId ? { ...s, status: 'exited', exitCode } : s
+        s.sessionId === sessionId
+          ? {
+              ...s,
+              status: 'exited',
+              activityStatus: 'exited',
+              statusReason:
+                exitCode === 0 ? 'Completed' : `Exited with code ${exitCode ?? 1}`,
+              exitCode
+            }
+          : s
       )
     })),
   removePtySession: (sessionId) =>

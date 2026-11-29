@@ -27,6 +27,7 @@ import type {
 } from '@shared/types/harnesses';
 import { cn } from '@renderer/lib/cn';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { AgentStatusDot, AgentStatusPill } from './AgentStatusBadge';
 import { clearPtyBuffer } from './ptyBuffer';
 import { TerminalPane } from './TerminalPane';
 
@@ -423,19 +424,23 @@ export function HarnessWorkspaceView({
                     : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                 )}
               >
-                <span
-                  className={cn(
-                    'h-1.5 w-1.5 shrink-0 rounded-full',
-                    sess.status === 'running'
-                      ? 'bg-[var(--success)]'
-                      : 'bg-[var(--text-muted)]'
-                  )}
+                <AgentStatusDot
+                  status={sess.activityStatus}
+                  exitCode={sess.exitCode}
+                  title={sess.statusReason}
                 />
                 <span className="font-medium">{sess.harnessName}</span>
                 {sess.modelId && (
                   <span className="max-w-32 truncate font-mono text-[10px] text-[var(--text-muted)]">
                     · {sess.modelId}
                   </span>
+                )}
+                {sess.activityStatus === 'needs-attention' && (
+                  <AgentStatusPill
+                    status={sess.activityStatus}
+                    exitCode={sess.exitCode}
+                    reason={sess.statusReason}
+                  />
                 )}
                 <button
                   type="button"

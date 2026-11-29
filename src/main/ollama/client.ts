@@ -1,9 +1,12 @@
 import type { OllamaPingResult } from '@shared/types/ipc';
 import type {
+  CreateTunedModelInput,
   HardwareInfo,
   InstalledOllamaModel,
+  LoadTunedModelInput,
   OllamaModelDetails,
   OllamaModelShowInfo,
+  OllamaModelTuningParams,
   RunningOllamaModel
 } from '@shared/types/ollama';
 import { estimateMemoryFit } from '../hardware/detector';
@@ -209,6 +212,96 @@ export async function unloadOllamaModel(
   if (!response.ok) {
     throw new Error(`Failed to unload "${modelName}": HTTP ${response.status}`);
   }
+}
+
+export function buildOllamaTuningOptions(
+  tuning: OllamaModelTuningParams
+): Record<string, unknown> {
+  const options: Record<string, unknown> = {};
+  if (Number.isFinite(tuning.numCtx) && tuning.numCtx > 0) {
+    options.num_ctx = Math.round(tuning.numCtx);
+  }
+  if (tuning.temperature !== undefined && tuning.temperature !== null) {
+    options.temperature = tuning.temperature;
+  }
+  if (tuning.topP !== undefined && tuning.topP !== null) {
+    options.top_p = tuning.topP;
+  }
+  if (tuning.repeatPenalty !== undefined && tuning.repeatPenalty !== null) {
+    options.repeat_penalty = tuning.repeatPenalty;
+  }
+  if (tuning.numGpu !== undefined && tuning.numGpu !== null) {
+    options.num_gpu = Math.round(tuning.numGpu);
+  }
+  return options;
+}
+
+/**
+ * Loads or reloads a model in Ollama memory with explicit runtime options (e.g. num_ctx, num_gpu, keep_alive).
+ */
+export async function loadOllamaModelWithTuning(
+  input: LoadTunedModelInput,
+  headers?: Record<string, string>
+): Promise<void> {
+  const target = normalizeHostUrl(input.hostUrl);
+  const options = buildOllamaTuningOptions(input.tuning);
+
+  const response = await fetch(`${target}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({
+      model: input.modelName,
+      prompt: '',
+      stream: false,
+      keep_alive: input.tuning.keepAlive || '15m',
+      options
+    }),
+    signal: AbortSignal.timeout(60000)
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => '');
+    throw new Error(
+      `Failed to reload "${input.modelName}" (HTTP ${response.status}): ${bodyText || response.statusText}`
+    );
+  }
+}
+
+/**
+ * Creates a lightweight, zero-copy tuned model alias in Ollama with custom default parameters
+ * (e.g. baked-in num_ctx so external OpenAI-compatible harnesses like OpenCode automatically get large context).
+ */
+export async function createTunedOllamaModel(
+  input: CreateTunedModelInput,
+  headers?: Record<string, string>
+): Promise<{ modelName: string }> {
+  const target = normalizeHostUrl(input.hostUrl);
+  const newName = input.newModelName.trim();
+  if (!newName) {
+    throw new Error('New tuned model name is required');
+  }
+
+  const parameters = buildOllamaTuningOptions(input.tuning);
+  const response = await fetch(`${target}/api/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({
+      model: newName,
+      from: input.baseModel,
+      parameters,
+      stream: false
+    }),
+    signal: AbortSignal.timeout(30000)
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => '');
+    throw new Error(
+      `Failed to create tuned model "${newName}" (HTTP ${response.status}): ${bodyText || response.statusText}`
+    );
+  }
+
+  return { modelName: newName };
 }
 
 export async function deleteOllamaModel(

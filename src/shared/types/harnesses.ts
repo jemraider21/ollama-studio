@@ -1,6 +1,9 @@
+import type { OllamaModelTuningParams } from './ollama';
+
 export type HarnessInteractionMode = 'pty' | 'structured';
 export type HarnessConfigMode = 'ephemeral' | 'project-file';
 export type ProjectKind = 'code' | 'work';
+export type AgentActivityStatus = 'working' | 'needs-attention' | 'idle' | 'exited';
 
 export interface HarnessDefinition {
   id: string;
@@ -44,6 +47,7 @@ export interface ProjectWorkspace {
   defaultProviderId: string | null;
   defaultModelId: string | null;
   configMode: HarnessConfigMode;
+  modelTuning?: OllamaModelTuningParams;
   extraEnv?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
@@ -58,6 +62,7 @@ export interface SaveProjectWorkspaceInput {
   defaultProviderId?: string | null;
   defaultModelId?: string | null;
   configMode?: HarnessConfigMode;
+  modelTuning?: OllamaModelTuningParams;
   extraEnv?: Record<string, string>;
 }
 
@@ -87,6 +92,7 @@ export interface HarnessLaunchContext {
   ollamaUrl: string;
   modelId: string;
   apiKey?: string | null;
+  modelTuning?: OllamaModelTuningParams;
   extraEnv?: Record<string, string>;
   configMode: HarnessConfigMode;
 }
@@ -134,14 +140,18 @@ export interface PtySessionInfo {
   command: string;
   cwd: string;
   status: 'running' | 'exited';
+  activityStatus: AgentActivityStatus;
+  statusReason?: string;
   exitCode: number | null;
   startedAt: string;
 }
 
 export interface PtyStreamEvent {
   sessionId: string;
-  type: 'data' | 'exit' | 'error';
+  type: 'data' | 'status' | 'exit' | 'error';
   data?: string;
+  activityStatus?: AgentActivityStatus;
+  statusReason?: string;
   exitCode?: number | null;
   error?: string;
 }

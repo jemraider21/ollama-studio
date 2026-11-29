@@ -84,6 +84,28 @@ export interface RunningOllamaModel {
   context_length?: number;
 }
 
+export interface OllamaModelTuningParams {
+  numCtx: number;
+  keepAlive: string;
+  temperature?: number | null;
+  topP?: number | null;
+  repeatPenalty?: number | null;
+  numGpu?: number | null;
+}
+
+export interface LoadTunedModelInput {
+  modelName: string;
+  hostUrl?: string;
+  tuning: OllamaModelTuningParams;
+}
+
+export interface CreateTunedModelInput {
+  baseModel: string;
+  newModelName: string;
+  hostUrl?: string;
+  tuning: OllamaModelTuningParams;
+}
+
 export type PullJobStatus =
   | 'queued'
   | 'pulling'

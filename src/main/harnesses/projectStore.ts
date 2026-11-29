@@ -60,6 +60,8 @@ export class ProjectStore {
           ? input.defaultModelId
           : (existing?.defaultModelId ?? null),
       configMode: input.configMode ?? existing?.configMode ?? 'ephemeral',
+      modelTuning:
+        input.modelTuning !== undefined ? input.modelTuning : existing?.modelTuning,
       extraEnv: input.extraEnv ?? existing?.extraEnv,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now

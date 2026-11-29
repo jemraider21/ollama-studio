@@ -13,7 +13,12 @@ import type {
   SaveProjectWorkspaceInput
 } from '@shared/types/harnesses';
 import type { AppRuntimeInfo } from '@shared/types/ipc';
-import type { OllamaHostProfile, PullJob } from '@shared/types/ollama';
+import type {
+  CreateTunedModelInput,
+  LoadTunedModelInput,
+  OllamaHostProfile,
+  PullJob
+} from '@shared/types/ollama';
 import type { ModelSearchQuery, SaveProviderInput } from '@shared/types/providers';
 import { ChatStreamManager } from '../chat/streamEngine';
 import { ChatStore } from '../db/chatStore';
@@ -34,10 +39,12 @@ import {
 import { getProjectGitStatus, listProjectFiles } from '../harnesses/workspaceInspector';
 import {
   copyOllamaModel,
+  createTunedOllamaModel,
   DEFAULT_OLLAMA_HOST,
   deleteOllamaModel,
   listOllamaModels,
   listRunningOllamaModels,
+  loadOllamaModelWithTuning,
   normalizeHostUrl,
   pingOllamaHost,
   showOllamaModel,
@@ -97,6 +104,7 @@ export function registerIpcHandlers(): void {
         ollamaUrl,
         modelId: input.modelId,
         apiKey: null,
+        modelTuning: project.modelTuning,
         extraEnv: project.extraEnv,
         configMode: project.configMode
       };
@@ -120,6 +128,7 @@ export function registerIpcHandlers(): void {
       ollamaUrl: normalizeHostUrl(defaultOllama),
       modelId: input.modelId,
       apiKey: configStore.getProviderApiKey(provider.id),
+      modelTuning: project.modelTuning,
       extraEnv: project.extraEnv,
       configMode: project.configMode
     };
@@ -223,6 +232,14 @@ export function registerIpcHandlers(): void {
     'ollama:unloadModel',
     (_event, modelName: string, hostUrl?: string) =>
       unloadOllamaModel(modelName, hostUrl, findHostHeaders(hostUrl))
+  );
+
+  ipcMain.handle('ollama:loadTunedModel', (_event, input: LoadTunedModelInput) =>
+    loadOllamaModelWithTuning(input, findHostHeaders(input.hostUrl))
+  );
+
+  ipcMain.handle('ollama:createTunedModel', (_event, input: CreateTunedModelInput) =>
+    createTunedOllamaModel(input, findHostHeaders(input.hostUrl))
   );
 
   ipcMain.handle(

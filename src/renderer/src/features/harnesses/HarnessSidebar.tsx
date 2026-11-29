@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import {
   Briefcase,
+  ChevronDown,
+  ChevronRight,
   Code2,
   FolderOpen,
   Plus,
   RefreshCw,
-  Terminal,
   Trash2,
   X
 } from 'lucide-react';
@@ -18,6 +19,11 @@ import type {
 } from '@shared/types/harnesses';
 import { cn } from '@renderer/lib/cn';
 import { useAppStore } from '@renderer/store/useAppStore';
+import {
+  AgentStatusDot,
+  AgentStatusPill,
+  aggregateSessionsStatus
+} from './AgentStatusBadge';
 
 interface HarnessSidebarProps {
   projects: ProjectWorkspace[];
@@ -31,6 +37,7 @@ interface HarnessSidebarProps {
     rootPath: string;
   }) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
+  onClosePtySession: (sessionId: string) => Promise<void>;
   onRefreshHealth: () => void;
 }
 
@@ -42,16 +49,20 @@ export function HarnessSidebar({
   ptySessions,
   onCreateProject,
   onDeleteProject,
+  onClosePtySession,
   onRefreshHealth
 }: HarnessSidebarProps) {
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
+  const activePtySessionId = useAppStore((s) => s.activePtySessionId);
+  const setActivePtySessionId = useAppStore((s) => s.setActivePtySessionId);
 
   const [creating, setCreating] = useState(false);
   const [kind, setKind] = useState<ProjectKind>('code');
   const [name, setName] = useState('');
   const [rootPath, setRootPath] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
 
   const codeProjects = projects.filter((p) => p.kind === 'code');
   const workProjects = projects.filter((p) => p.kind === 'work');
@@ -91,75 +102,167 @@ export function HarnessSidebar({
       ) : (
         items.map((project) => {
           const isActive = project.id === activeProjectId;
-          const runningCount = ptySessions.filter(
-            (s) => s.projectId === project.id && s.status === 'running'
-          ).length;
+          const projectSessions = ptySessions.filter((s) => s.projectId === project.id);
+          const hasSessions = projectSessions.length > 0;
+          const isCollapsed = Boolean(collapsedProjects[project.id]);
+          const aggStatus = aggregateSessionsStatus(projectSessions);
 
           return (
-            <div
-              key={project.id}
-              onClick={() => setActiveProjectId(project.id)}
-              className={cn(
-                'group flex cursor-pointer items-center justify-between gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors',
-                isActive
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                {isCode ? (
-                  <Code2 className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                ) : (
-                  <Briefcase className="h-3.5 w-3.5 shrink-0 opacity-80" />
+            <div key={project.id} className="space-y-0.5">
+              <div
+                onClick={() => setActiveProjectId(project.id)}
+                className={cn(
+                  'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-1.5 py-1.5 text-xs transition-colors',
+                  isActive
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{project.name}</div>
-                  <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                    {project.defaultHarnessId}
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  {hasSessions ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCollapsedProjects((prev) => ({
+                          ...prev,
+                          [project.id]: !prev[project.id]
+                        }));
+                      }}
+                      title={isCollapsed ? 'Expand sessions' : 'Collapse sessions'}
+                      className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight className="h-3 w-3" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="w-4 shrink-0" />
+                  )}
+
+                  {isCode ? (
+                    <Code2 className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  ) : (
+                    <Briefcase className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{project.name}</div>
+                    <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                      {project.defaultHarnessId}
+                      {hasSessions
+                        ? ` · ${projectSessions.length} session${projectSessions.length === 1 ? '' : 's'}`
+                        : ''}
+                    </div>
                   </div>
+                </div>
+
+                <div
+                  className="flex shrink-0 items-center gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {aggStatus && (
+                    <AgentStatusDot
+                      status={aggStatus}
+                      title={
+                        aggStatus === 'needs-attention'
+                          ? 'An agent session needs your attention'
+                          : aggStatus === 'working'
+                            ? 'Agent actively working'
+                            : aggStatus === 'idle'
+                              ? 'Agent idle / ready'
+                              : 'Sessions exited'
+                      }
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmDeleteId === project.id) {
+                        void onDeleteProject(project.id);
+                        setConfirmDeleteId(null);
+                      } else {
+                        setConfirmDeleteId(project.id);
+                        setTimeout(
+                          () => setConfirmDeleteId((cur) => (cur === project.id ? null : cur)),
+                          2500
+                        );
+                      }
+                    }}
+                    title={
+                      confirmDeleteId === project.id
+                        ? 'Click again to remove project'
+                        : 'Remove project'
+                    }
+                    className={cn(
+                      'rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/15 hover:text-red-400',
+                      confirmDeleteId === project.id &&
+                        'bg-red-500/20 text-red-400 opacity-100'
+                    )}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
                 </div>
               </div>
 
-              <div
-                className="flex shrink-0 items-center gap-1"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {runningCount > 0 && (
-                  <span
-                    title={`${runningCount} active terminal${runningCount === 1 ? '' : 's'}`}
-                    className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[10px] text-emerald-400"
-                  >
-                    <Terminal className="h-2.5 w-2.5" />
-                    {runningCount}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (confirmDeleteId === project.id) {
-                      void onDeleteProject(project.id);
-                      setConfirmDeleteId(null);
-                    } else {
-                      setConfirmDeleteId(project.id);
-                      setTimeout(
-                        () => setConfirmDeleteId((cur) => (cur === project.id ? null : cur)),
-                        2500
-                      );
-                    }
-                  }}
-                  title={
-                    confirmDeleteId === project.id
-                      ? 'Click again to remove project'
-                      : 'Remove project'
-                  }
-                  className={cn(
-                    'rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/15 hover:text-red-400',
-                    confirmDeleteId === project.id && 'bg-red-500/20 text-red-400 opacity-100'
-                  )}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </div>
+              {/* Collapsible Agent Sessions Tree under each Project */}
+              {hasSessions && !isCollapsed && (
+                <div className="relative ml-3.5 space-y-0.5 border-l border-[var(--border-strong)] pl-2">
+                  {projectSessions.map((sess) => {
+                    const isSelectedSession =
+                      isActive && activePtySessionId === sess.sessionId;
+                    return (
+                      <div
+                        key={sess.sessionId}
+                        onClick={() => {
+                          setActiveProjectId(project.id);
+                          setActivePtySessionId(sess.sessionId);
+                        }}
+                        className={cn(
+                          'group/sess flex cursor-pointer items-center justify-between gap-1.5 rounded-md px-2 py-1 text-[11px] transition-colors',
+                          isSelectedSession
+                            ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-medium">
+                              {sess.harnessName}
+                            </span>
+                          </div>
+                          {sess.modelId && (
+                            <div className="truncate font-mono text-[9px] text-[var(--text-muted)]">
+                              {sess.modelId}
+                            </div>
+                          )}
+                        </div>
+
+                        <div
+                          className="flex shrink-0 items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <AgentStatusPill
+                            status={sess.activityStatus}
+                            exitCode={sess.exitCode}
+                            reason={sess.statusReason}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void onClosePtySession(sess.sessionId)}
+                            title="Terminate & close session"
+                            className="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity group-hover/sess:opacity-100 hover:bg-red-500/15 hover:text-red-400"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         })

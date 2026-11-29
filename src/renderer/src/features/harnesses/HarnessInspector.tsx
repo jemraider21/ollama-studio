@@ -15,6 +15,8 @@ import type {
   ProjectGitStatus,
   ProjectWorkspace
 } from '@shared/types/harnesses';
+import type { OllamaModelTuningParams } from '@shared/types/ollama';
+import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
@@ -27,6 +29,11 @@ interface HarnessInspectorProps {
   isRefreshingHealth: boolean;
   onRefreshProjectMeta: () => void;
   onRefreshHealth: () => void;
+  onSaveProjectTuning: (
+    project: ProjectWorkspace,
+    tuning: OllamaModelTuningParams
+  ) => Promise<void>;
+  onModelLibraryChanged: () => void;
 }
 
 export function HarnessInspector({
@@ -36,10 +43,14 @@ export function HarnessInspector({
   healthMap,
   isRefreshingHealth,
   onRefreshProjectMeta,
-  onRefreshHealth
+  onRefreshHealth,
+  onSaveProjectTuning,
+  onModelLibraryChanged
 }: HarnessInspectorProps) {
   const selectedModel = useAppStore((s) => s.selectedModel);
+  const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const selectedHarnessId = useAppStore((s) => s.selectedHarnessId);
+  const activeHostUrl = useAppStore((s) => s.activeHostUrl);
   const [subdir, setSubdir] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -223,6 +234,29 @@ export function HarnessInspector({
           )}
         </div>
       </div>
+
+      {/* Per-Project Ollama Model Tuning (num_ctx, keep_alive, GPU layers, zero-copy alias) */}
+      {selectedModel && selectedModel.providerType === 'ollama-host' && (
+        <ModelTuningPanel
+          key={`${project.id}::${selectedModel.id}`}
+          modelName={selectedModel.id}
+          hostUrl={activeHostUrl}
+          initialTuning={project.modelTuning}
+          compact
+          onTuningChange={(tuning) => {
+            void onSaveProjectTuning(project, tuning);
+          }}
+          onReloaded={onModelLibraryChanged}
+          onAliasCreated={(newModelName) => {
+            onModelLibraryChanged();
+            setSelectedModel({
+              ...selectedModel,
+              id: newModelName,
+              displayName: newModelName
+            });
+          }}
+        />
+      )}
 
       {/* Ephemeral Launch Environment Preview */}
       {launchPreviewQuery.data && (

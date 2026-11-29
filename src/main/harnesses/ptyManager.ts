@@ -1,11 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { randomUUID } from 'crypto';
 import type {
+  AgentActivityStatus,
   HarnessLaunchSpec,
   PtySessionInfo,
   PtyStreamEvent
 } from '@shared/types/harnesses';
 import { buildHostSpawnCommand, isRunningInFlatpak } from '../env/runtime';
+import { classifyQuietAgentStatus, hasStandaloneBell } from './agentStatus';
 
 type PtyListener = (event: PtyStreamEvent) => void;
 
@@ -110,11 +112,18 @@ sys.exit(exit_code)
 interface LivePtyRecord {
   info: PtySessionInfo;
   proc: ChildProcessWithoutNullStreams;
+  lastOutputAt: number;
+  recentTail: string;
+  sawBell: boolean;
 }
+
+const QUIET_THRESHOLD_MS = 2200;
+const STATUS_POLL_INTERVAL_MS = 1000;
 
 export class PtySessionManager {
   private readonly sessions = new Map<string, LivePtyRecord>();
   private readonly listeners = new Set<PtyListener>();
+  private statusTimer: NodeJS.Timeout | null = null;
 
   subscribe(listener: PtyListener): () => void {
     this.listeners.add(listener);
@@ -125,6 +134,51 @@ export class PtySessionManager {
 
   listSessions(): PtySessionInfo[] {
     return Array.from(this.sessions.values()).map((rec) => rec.info);
+  }
+
+  private ensureStatusTimer(): void {
+    if (this.statusTimer) return;
+    this.statusTimer = setInterval(() => {
+      const now = Date.now();
+      let hasRunning = false;
+
+      for (const rec of this.sessions.values()) {
+        if (rec.info.status !== 'running') continue;
+        hasRunning = true;
+
+        if (now - rec.lastOutputAt >= QUIET_THRESHOLD_MS) {
+          const classified = classifyQuietAgentStatus(rec.recentTail, rec.sawBell);
+          this.updateActivityStatus(rec, classified.status, classified.reason);
+        }
+      }
+
+      if (!hasRunning && this.statusTimer) {
+        clearInterval(this.statusTimer);
+        this.statusTimer = null;
+      }
+    }, STATUS_POLL_INTERVAL_MS);
+    this.statusTimer.unref();
+  }
+
+  private updateActivityStatus(
+    rec: LivePtyRecord,
+    nextStatus: AgentActivityStatus,
+    reason?: string
+  ): void {
+    if (rec.info.activityStatus === nextStatus && rec.info.statusReason === reason) {
+      return;
+    }
+    rec.info = {
+      ...rec.info,
+      activityStatus: nextStatus,
+      statusReason: reason
+    };
+    this.emit({
+      sessionId: rec.info.sessionId,
+      type: 'status',
+      activityStatus: nextStatus,
+      statusReason: reason
+    });
   }
 
   launch(input: {
@@ -185,32 +239,55 @@ export class PtySessionManager {
       command: [input.spec.command, ...input.spec.args].join(' '),
       cwd: input.spec.cwd,
       status: 'running',
+      activityStatus: 'working',
+      statusReason: 'Starting...',
       exitCode: null,
       startedAt: new Date().toISOString()
     };
 
-    this.sessions.set(sessionId, { info, proc });
+    const record: LivePtyRecord = {
+      info,
+      proc,
+      lastOutputAt: Date.now(),
+      recentTail: '',
+      sawBell: false
+    };
+    this.sessions.set(sessionId, record);
+    this.ensureStatusTimer();
 
-    proc.stdout.on('data', (chunk: Buffer) => {
+    const handleChunk = (chunk: Buffer) => {
+      const text = chunk.toString('utf-8');
+      const rec = this.sessions.get(sessionId);
+      if (rec && rec.info.status === 'running') {
+        rec.lastOutputAt = Date.now();
+        rec.recentTail = (rec.recentTail + text).slice(-1400);
+        if (hasStandaloneBell(text)) {
+          rec.sawBell = true;
+          this.updateActivityStatus(rec, 'needs-attention', 'Terminal bell alert');
+        } else {
+          this.updateActivityStatus(rec, 'working', 'Active output');
+        }
+      }
       this.emit({
         sessionId,
         type: 'data',
-        data: chunk.toString('utf-8')
+        data: text
       });
-    });
+    };
 
-    proc.stderr.on('data', (chunk: Buffer) => {
-      this.emit({
-        sessionId,
-        type: 'data',
-        data: chunk.toString('utf-8')
-      });
-    });
+    proc.stdout.on('data', handleChunk);
+    proc.stderr.on('data', handleChunk);
 
     proc.on('error', (err) => {
       const rec = this.sessions.get(sessionId);
       if (rec) {
-        rec.info = { ...rec.info, status: 'exited', exitCode: 1 };
+        rec.info = {
+          ...rec.info,
+          status: 'exited',
+          activityStatus: 'exited',
+          statusReason: err.message,
+          exitCode: 1
+        };
       }
       this.emit({
         sessionId,
@@ -222,7 +299,13 @@ export class PtySessionManager {
     proc.on('close', (code) => {
       const rec = this.sessions.get(sessionId);
       if (rec) {
-        rec.info = { ...rec.info, status: 'exited', exitCode: code ?? 0 };
+        rec.info = {
+          ...rec.info,
+          status: 'exited',
+          activityStatus: 'exited',
+          statusReason: code === 0 ? 'Completed' : `Exited with code ${code ?? 1}`,
+          exitCode: code ?? 0
+        };
       }
       this.emit({
         sessionId,
@@ -237,6 +320,15 @@ export class PtySessionManager {
   writeInput(sessionId: string, data: string): void {
     const rec = this.sessions.get(sessionId);
     if (!rec || rec.info.status !== 'running' || rec.proc.stdin.destroyed) return;
+    // User responded — clear pending attention cues
+    rec.sawBell = false;
+    if (data.includes('\r') || data.includes('\n')) {
+      rec.recentTail = '';
+      rec.lastOutputAt = Date.now();
+      this.updateActivityStatus(rec, 'working', 'Processing input');
+    } else if (rec.info.activityStatus === 'needs-attention') {
+      this.updateActivityStatus(rec, 'idle', 'Typing');
+    }
     const frame = JSON.stringify({
       t: 'd',
       b: Buffer.from(data, 'utf-8').toString('base64')
@@ -271,6 +363,10 @@ export class PtySessionManager {
   killAll(): void {
     for (const sessionId of Array.from(this.sessions.keys())) {
       this.killSession(sessionId);
+    }
+    if (this.statusTimer) {
+      clearInterval(this.statusTimer);
+      this.statusTimer = null;
     }
   }
 

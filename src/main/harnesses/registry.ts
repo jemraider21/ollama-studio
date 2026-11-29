@@ -259,6 +259,12 @@ export function buildHarnessLaunchSpec(
   env.OLLAMA_STUDIO_MODEL = ctx.modelId;
   env.OLLAMA_STUDIO_PROVIDER = ctx.providerName;
 
+  if (ctx.modelTuning?.numCtx && ctx.modelTuning.numCtx > 0) {
+    const ctxStr = String(Math.round(ctx.modelTuning.numCtx));
+    env.OLLAMA_CONTEXT_LENGTH = ctxStr;
+    env.OLLAMA_NUM_CTX = ctxStr;
+  }
+
   if (ctx.providerType === 'anthropic' && ctx.apiKey) {
     env.ANTHROPIC_API_KEY = ctx.apiKey;
   } else if (ctx.providerType === 'google-gemini' && ctx.apiKey) {
@@ -315,6 +321,9 @@ export function buildOpenCodeConfigContent(
   const existingProviders =
     (baseObj.provider as Record<string, unknown> | undefined) ?? {};
 
+  const contextLimit = ctx.modelTuning?.numCtx ?? 32768;
+  const outputLimit = Math.min(16384, Math.max(4096, Math.round(contextLimit / 4)));
+
   const nextObj: Record<string, unknown> = {
     ...baseObj,
     model: `${providerKey}/${ctx.modelId}`,
@@ -328,7 +337,11 @@ export function buildOpenCodeConfigContent(
         },
         models: {
           [ctx.modelId]: {
-            name: ctx.modelId
+            name: ctx.modelId,
+            limit: {
+              context: contextLimit,
+              output: outputLimit
+            }
           }
         }
       }

@@ -86,6 +86,13 @@ export function AppShell({
   const activePull = pullJobs.find(
     (j) => j.status === 'pulling' || j.status === 'verifying' || j.status === 'queued'
   );
+  const ptySessions = useAppStore((s) => s.ptySessions);
+  const anyAgentNeedsAttention = ptySessions.some(
+    (s) => s.status === 'running' && s.activityStatus === 'needs-attention'
+  );
+  const anyAgentWorking = ptySessions.some(
+    (s) => s.status === 'running' && s.activityStatus === 'working'
+  );
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -119,6 +126,18 @@ export function AppShell({
                   <Icon className="h-4.5 w-4.5" />
                   {item.id === 'library' && activePull && (
                     <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
+                  )}
+                  {item.id === 'harnesses' && anyAgentNeedsAttention && (
+                    <span
+                      title="An agent session needs your attention"
+                      className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-400 ring-2 ring-amber-400/40"
+                    />
+                  )}
+                  {item.id === 'harnesses' && !anyAgentNeedsAttention && anyAgentWorking && (
+                    <span
+                      title="Agent session actively working"
+                      className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-emerald-400"
+                    />
                   )}
                 </button>
               );

@@ -10,9 +10,13 @@ import type {
   ChatInferenceParams,
   ChatSessionSummary
 } from '@shared/types/chat';
-import type { ProjectKind } from '@shared/types/harnesses';
+import type { ProjectKind, ProjectWorkspace } from '@shared/types/harnesses';
+import type { OllamaModelTuningParams } from '@shared/types/ollama';
 import { AppShell } from '@renderer/components/layout/AppShell';
-import { pushPtyBufferData } from '@renderer/features/harnesses/ptyBuffer';
+import {
+  clearPtyBuffer,
+  pushPtyBufferData
+} from '@renderer/features/harnesses/ptyBuffer';
 import {
   LeftSidebarContent,
   MainWorkspaceContent,
@@ -47,18 +51,22 @@ function StudioRoot() {
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
   const ptySessions = useAppStore((s) => s.ptySessions);
+  const updatePtySessionStatus = useAppStore((s) => s.updatePtySessionStatus);
   const markPtySessionExited = useAppStore((s) => s.markPtySessionExited);
+  const removePtySession = useAppStore((s) => s.removePtySession);
 
   const [isStartingLocal, setIsStartingLocal] = useState(false);
   const [startMessage, setStartMessage] = useState<string | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const completedCountRef = useRef(0);
 
-  // Global PTY stream event subscription (preserves terminal buffers across tab switches)
+  // Global PTY stream event subscription (preserves terminal buffers & live agent status across tab switches)
   useEffect(() => {
     const unsubscribe = window.ollamaStudio.onPtyEvent((event) => {
       if (event.type === 'data' && event.data) {
         pushPtyBufferData(event.sessionId, event.data);
+      } else if (event.type === 'status' && event.activityStatus) {
+        updatePtySessionStatus(event.sessionId, event.activityStatus, event.statusReason);
       } else if (event.type === 'exit') {
         pushPtyBufferData(
           event.sessionId,
@@ -74,7 +82,7 @@ function StudioRoot() {
       }
     });
     return unsubscribe;
-  }, [markPtySessionExited]);
+  }, [markPtySessionExited, updatePtySessionStatus]);
 
   // Pull queue subscription
   useEffect(() => {
@@ -248,6 +256,32 @@ function StudioRoot() {
       setActiveProjectId(null);
     }
     void projectsQuery.refetch();
+  };
+
+  const handleClosePtySession = async (sessionId: string) => {
+    await window.ollamaStudio.killPtySession(sessionId);
+    clearPtyBuffer(sessionId);
+    removePtySession(sessionId);
+  };
+
+  const handleSaveProjectTuning = async (
+    project: ProjectWorkspace,
+    tuning: OllamaModelTuningParams
+  ) => {
+    await window.ollamaStudio.saveProject({
+      id: project.id,
+      name: project.name,
+      kind: project.kind,
+      rootPath: project.rootPath,
+      defaultHarnessId: project.defaultHarnessId,
+      defaultProviderId: project.defaultProviderId,
+      defaultModelId: project.defaultModelId,
+      configMode: project.configMode,
+      modelTuning: tuning,
+      extraEnv: project.extraEnv
+    });
+    void projectsQuery.refetch();
+    void qc.invalidateQueries({ queryKey: ['harness-launch-preview'] });
   };
 
   // Select the most recent chat session automatically if none is selected
@@ -426,6 +460,7 @@ function StudioRoot() {
           ptySessions={ptySessions}
           onCreateProject={handleCreateProject}
           onDeleteProject={handleDeleteProject}
+          onClosePtySession={handleClosePtySession}
           onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
         />
       }
@@ -491,6 +526,7 @@ function StudioRoot() {
             void qc.invalidateQueries({ queryKey: ['project-files'] });
           }}
           onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
+          onSaveProjectTuning={handleSaveProjectTuning}
         />
       }
     />

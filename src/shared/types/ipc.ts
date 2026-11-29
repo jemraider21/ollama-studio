@@ -21,8 +21,10 @@ import type {
   WorkspaceFileEntry
 } from './harnesses';
 import type {
+  CreateTunedModelInput,
   HardwareInfo,
   InstalledOllamaModel,
+  LoadTunedModelInput,
   LocalOllamaStatus,
   OllamaHostProfile,
   OllamaModelShowInfo,
@@ -95,6 +97,8 @@ export interface OllamaStudioApi {
   showModel: (modelName: string, hostUrl?: string) => Promise<OllamaModelShowInfo>;
   listRunningModels: (hostUrl?: string) => Promise<RunningOllamaModel[]>;
   unloadModel: (modelName: string, hostUrl?: string) => Promise<void>;
+  loadTunedModel: (input: LoadTunedModelInput) => Promise<void>;
+  createTunedModel: (input: CreateTunedModelInput) => Promise<{ modelName: string }>;
   deleteModel: (modelName: string, hostUrl?: string) => Promise<void>;
   copyModel: (source: string, destination: string, hostUrl?: string) => Promise<void>;
 

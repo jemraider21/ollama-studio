@@ -18,6 +18,7 @@ import type {
   InstalledOllamaModel,
   LocalOllamaStatus,
   OllamaHostProfile,
+  OllamaModelTuningParams,
   PullJob,
   RunningOllamaModel
 } from '@shared/types/ollama';
@@ -61,6 +62,7 @@ interface LeftSidebarProps {
     rootPath: string;
   }) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
+  onClosePtySession: (sessionId: string) => Promise<void>;
   onRefreshHarnessHealth: () => void;
 }
 
@@ -85,6 +87,7 @@ export function LeftSidebarContent({
   ptySessions,
   onCreateProject,
   onDeleteProject,
+  onClosePtySession,
   onRefreshHarnessHealth
 }: LeftSidebarProps) {
   const {
@@ -109,6 +112,7 @@ export function LeftSidebarContent({
         ptySessions={ptySessions}
         onCreateProject={onCreateProject}
         onDeleteProject={onDeleteProject}
+        onClosePtySession={onClosePtySession}
         onRefreshHealth={onRefreshHarnessHealth}
       />
     );
@@ -453,7 +457,8 @@ export function RightInspectorContent({
   onModelMutated,
   onUpdateChatSession,
   onRefreshProjectMeta,
-  onRefreshHarnessHealth
+  onRefreshHarnessHealth,
+  onSaveProjectTuning
 }: {
   activeTab: NavigationTab;
   hardwareInfo?: HardwareInfo;
@@ -470,6 +475,10 @@ export function RightInspectorContent({
   }) => Promise<void>;
   onRefreshProjectMeta: () => void;
   onRefreshHarnessHealth: () => void;
+  onSaveProjectTuning: (
+    project: ProjectWorkspace,
+    tuning: OllamaModelTuningParams
+  ) => Promise<void>;
 }) {
   if (activeTab === 'harnesses') {
     return (
@@ -481,6 +490,8 @@ export function RightInspectorContent({
         isRefreshingHealth={isRefreshingHarnessHealth}
         onRefreshProjectMeta={onRefreshProjectMeta}
         onRefreshHealth={onRefreshHarnessHealth}
+        onSaveProjectTuning={onSaveProjectTuning}
+        onModelLibraryChanged={onModelMutated}
       />
     );
   }
