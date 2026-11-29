@@ -2,9 +2,9 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** Phase 3 Complete (Model Library, Discovery + Filters, Unified Providers, SQLite Chat Playground & Bionic-Style Agent Harness Workspace) — see [docs/SPEC.md](docs/SPEC.md) for the full v1.0 specification and roadmap.
+> **Status:** v1.0.0 Complete (Phases 0–4 implemented) — see [docs/SPEC.md](docs/SPEC.md) for the full specification and architecture.
 
-## Key Features (v1.0 Roadmap)
+## Key Features (v1.0.0)
 
 - **Zero-Import Ollama Integration:** Automatically discovers and interacts with your existing Ollama installation and already-installed models (`/api/tags`, `/api/show`, `/api/ps`), plus supports remote Ollama hosts.
 - **Pluggable Model Discovery & Cloud AI Providers:** Search and pull from **Ollama Library (`ollama.com`)** and **Hugging Face (`hf.co` GGUF)** out of the box, with extensible support for custom registries, OpenAI-compatible endpoints, and Cloud AI API keys (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**) encrypted via `safeStorage`.

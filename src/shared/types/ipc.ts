@@ -32,6 +32,13 @@ import type {
   RunningOllamaModel
 } from './ollama';
 import type {
+  OllamaDaemonConfig,
+  OllamaDaemonState,
+  ProxyConfig,
+  ProxyStatus,
+  TrafficLogEntry
+} from './server';
+import type {
   InferenceModel,
   ModelSearchQuery,
   ModelSearchResult,
@@ -170,4 +177,19 @@ export interface OllamaStudioApi {
   resizePty: (sessionId: string, cols: number, rows: number) => Promise<void>;
   killPtySession: (sessionId: string) => Promise<void>;
   onPtyEvent: (callback: (event: PtyStreamEvent) => void) => () => void;
+
+  // Phase 4: Local Server, Ollama Daemon Config & Inspecting Traffic Proxy
+  getProxyStatus: () => Promise<ProxyStatus>;
+  updateProxyConfig: (patch: Partial<ProxyConfig>) => Promise<ProxyStatus>;
+  startProxy: (targetHostUrl?: string) => Promise<ProxyStatus>;
+  stopProxy: () => Promise<ProxyStatus>;
+  setProxyTarget: (targetHostUrl: string) => Promise<ProxyStatus>;
+  listTrafficLogs: () => Promise<TrafficLogEntry[]>;
+  clearTrafficLogs: () => Promise<void>;
+  onTrafficLogsUpdated: (callback: (logs: TrafficLogEntry[]) => void) => () => void;
+
+  getDaemonState: () => Promise<OllamaDaemonState>;
+  saveDaemonConfig: (patch: Partial<OllamaDaemonConfig>) => Promise<OllamaDaemonState>;
+  startManagedOllama: () => Promise<{ started: boolean; message: string; state: OllamaDaemonState }>;
+  stopManagedOllama: () => Promise<{ stopped: boolean; message: string; state: OllamaDaemonState }>;
 }

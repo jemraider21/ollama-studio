@@ -87,6 +87,8 @@ export function AppShell({
     (j) => j.status === 'pulling' || j.status === 'verifying' || j.status === 'queued'
   );
   const ptySessions = useAppStore((s) => s.ptySessions);
+  const proxyStatus = useAppStore((s) => s.proxyStatus);
+  const trafficLogs = useAppStore((s) => s.trafficLogs);
   const anyAgentNeedsAttention = ptySessions.some(
     (s) => s.status === 'running' && s.activityStatus === 'needs-attention'
   );
@@ -277,6 +279,30 @@ export function AppShell({
             <RefreshCw
               className={cn('h-3 w-3 text-[var(--text-muted)]', isPinging && 'animate-spin')}
             />
+          </button>
+
+          <span className="text-[var(--border-strong)]">|</span>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('server')}
+            className="flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
+            title="Open Server & Traffic Inspector"
+          >
+            <span
+              className={cn(
+                'h-2 w-2 rounded-full',
+                proxyStatus?.running
+                  ? 'bg-[var(--success)]'
+                  : 'bg-[var(--border-strong)]'
+              )}
+            />
+            <span>
+              Proxy:{' '}
+              {proxyStatus?.running
+                ? `${proxyStatus.listenUrl.replace('http://', '')} (${trafficLogs.length})`
+                : 'Off'}
+            </span>
           </button>
 
           <span className="text-[var(--border-strong)]">|</span>

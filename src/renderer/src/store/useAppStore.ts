@@ -3,9 +3,11 @@ import type { AgentActivityStatus, PtySessionInfo } from '@shared/types/harnesse
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
+import type { ProxyStatus, TrafficLogEntry } from '@shared/types/server';
 
 export type LibrarySubTab = 'installed' | 'running' | 'pulls';
 export type SettingsSubTab = 'providers' | 'hosts' | 'environment';
+export type ServerSubTab = 'traffic' | 'daemon';
 
 export interface ActiveChatStreamState {
   streamId: string;
@@ -34,6 +36,10 @@ interface AppState {
   selectedHarnessId: string;
   ptySessions: PtySessionInfo[];
   activePtySessionId: string | null;
+  serverSubTab: ServerSubTab;
+  proxyStatus: ProxyStatus | null;
+  trafficLogs: TrafficLogEntry[];
+  selectedTrafficId: string | null;
   setActiveTab: (tab: NavigationTab) => void;
   toggleTheme: () => void;
   toggleLeftSidebar: () => void;
@@ -61,6 +67,10 @@ interface AppState {
   markPtySessionExited: (sessionId: string, exitCode: number | null) => void;
   removePtySession: (sessionId: string) => void;
   setActivePtySessionId: (sessionId: string | null) => void;
+  setServerSubTab: (subTab: ServerSubTab) => void;
+  setProxyStatus: (status: ProxyStatus | null) => void;
+  setTrafficLogs: (logs: TrafficLogEntry[]) => void;
+  setSelectedTrafficId: (id: string | null) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -82,6 +92,10 @@ export const useAppStore = create<AppState>((set) => ({
   selectedHarnessId: 'opencode',
   ptySessions: [],
   activePtySessionId: null,
+  serverSubTab: 'traffic',
+  proxyStatus: null,
+  trafficLogs: [],
+  selectedTrafficId: null,
   setActiveTab: (activeTab) => set({ activeTab }),
   toggleTheme: () =>
     set((state) => {
@@ -178,5 +192,9 @@ export const useAppStore = create<AppState>((set) => ({
         activePtySessionId: nextActive
       };
     }),
-  setActivePtySessionId: (activePtySessionId) => set({ activePtySessionId })
+  setActivePtySessionId: (activePtySessionId) => set({ activePtySessionId }),
+  setServerSubTab: (serverSubTab) => set({ serverSubTab }),
+  setProxyStatus: (proxyStatus) => set({ proxyStatus }),
+  setTrafficLogs: (trafficLogs) => set({ trafficLogs }),
+  setSelectedTrafficId: (selectedTrafficId) => set({ selectedTrafficId })
 }));

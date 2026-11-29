@@ -3,6 +3,7 @@ import type { ChatStreamEvent } from '@shared/types/chat';
 import type { PtyStreamEvent } from '@shared/types/harnesses';
 import type { OllamaStudioApi } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
+import type { TrafficLogEntry } from '@shared/types/server';
 
 const api: OllamaStudioApi = {
   getRuntimeInfo: () => ipcRenderer.invoke('app:getRuntimeInfo'),
@@ -112,7 +113,29 @@ const api: OllamaStudioApi = {
     return () => {
       ipcRenderer.removeListener('pty:event', handler);
     };
-  }
+  },
+
+  getProxyStatus: () => ipcRenderer.invoke('proxy:getStatus'),
+  updateProxyConfig: (patch) => ipcRenderer.invoke('proxy:updateConfig', patch),
+  startProxy: (targetHostUrl) => ipcRenderer.invoke('proxy:start', targetHostUrl),
+  stopProxy: () => ipcRenderer.invoke('proxy:stop'),
+  setProxyTarget: (targetHostUrl) => ipcRenderer.invoke('proxy:setTarget', targetHostUrl),
+  listTrafficLogs: () => ipcRenderer.invoke('proxy:listLogs'),
+  clearTrafficLogs: () => ipcRenderer.invoke('proxy:clearLogs'),
+  onTrafficLogsUpdated: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, logs: TrafficLogEntry[]) => {
+      callback(logs);
+    };
+    ipcRenderer.on('proxy:trafficUpdated', handler);
+    return () => {
+      ipcRenderer.removeListener('proxy:trafficUpdated', handler);
+    };
+  },
+
+  getDaemonState: () => ipcRenderer.invoke('daemon:getState'),
+  saveDaemonConfig: (patch) => ipcRenderer.invoke('daemon:saveConfig', patch),
+  startManagedOllama: () => ipcRenderer.invoke('daemon:startManaged'),
+  stopManagedOllama: () => ipcRenderer.invoke('daemon:stopManaged')
 };
 
 contextBridge.exposeInMainWorld('ollamaStudio', api);

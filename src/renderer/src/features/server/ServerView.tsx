@@ -1,0 +1,757 @@
+import { useMemo, useState } from 'react';
+import {
+  Activity,
+  Check,
+  Copy,
+  Loader2,
+  Play,
+  Radio,
+  Search,
+  Server,
+  Square,
+  Trash2
+} from 'lucide-react';
+import type { OllamaPingResult } from '@shared/types/ipc';
+import type { LocalOllamaStatus } from '@shared/types/ollama';
+import type {
+  OllamaDaemonConfig,
+  OllamaDaemonState,
+  OllamaKvCacheType,
+  ProxyConfig,
+  ProxyStatus,
+  TrafficLogEntry
+} from '@shared/types/server';
+import { cn } from '@renderer/lib/cn';
+import { useAppStore } from '@renderer/store/useAppStore';
+
+interface ServerViewProps {
+  pingResult?: OllamaPingResult;
+  localStatus?: LocalOllamaStatus;
+  proxyStatus: ProxyStatus | null;
+  trafficLogs: TrafficLogEntry[];
+  daemonState?: OllamaDaemonState;
+  onStartProxy: () => Promise<void>;
+  onStopProxy: () => Promise<void>;
+  onUpdateProxyConfig: (patch: Partial<ProxyConfig>) => Promise<void>;
+  onClearTrafficLogs: () => Promise<void>;
+  onSaveDaemonConfig: (patch: Partial<OllamaDaemonConfig>) => Promise<void>;
+  onStartManagedOllama: () => Promise<{ started: boolean; message: string }>;
+  onStopManagedOllama: () => Promise<{ stopped: boolean; message: string }>;
+}
+
+const CTX_SLIDER_STEPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
+
+function formatTimeOnly(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString([], { hour12: false });
+}
+
+export function ServerView({
+  pingResult,
+  localStatus,
+  proxyStatus,
+  trafficLogs,
+  daemonState,
+  onStartProxy,
+  onStopProxy,
+  onUpdateProxyConfig,
+  onClearTrafficLogs,
+  onSaveDaemonConfig,
+  onStartManagedOllama,
+  onStopManagedOllama
+}: ServerViewProps) {
+  const serverSubTab = useAppStore((s) => s.serverSubTab);
+  const setServerSubTab = useAppStore((s) => s.setServerSubTab);
+  const selectedTrafficId = useAppStore((s) => s.selectedTrafficId);
+  const setSelectedTrafficId = useAppStore((s) => s.setSelectedTrafficId);
+
+  const [proxyBusy, setProxyBusy] = useState(false);
+  const [proxyErr, setProxyErr] = useState<string | null>(null);
+  const [portDraft, setPortDraft] = useState<string>(
+    String(proxyStatus?.config.port ?? 11435)
+  );
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  // Traffic filter state
+  const [search, setSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<'all' | 'ollama' | 'openai' | 'errors'>('all');
+
+  // Daemon control state
+  const [daemonBusy, setDaemonBusy] = useState(false);
+  const [daemonNotice, setDaemonNotice] = useState<string | null>(null);
+
+  const filteredLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return trafficLogs.filter((entry) => {
+      if (kindFilter === 'ollama' && entry.endpointKind !== 'ollama') return false;
+      if (kindFilter === 'openai' && entry.endpointKind !== 'openai') return false;
+      if (kindFilter === 'errors' && entry.status !== 'error') return false;
+      if (!q) return true;
+      return (
+        entry.path.toLowerCase().includes(q) ||
+        entry.method.toLowerCase().includes(q) ||
+        (entry.model?.toLowerCase().includes(q) ?? false) ||
+        String(entry.statusCode ?? '').includes(q)
+      );
+    });
+  }, [kindFilter, search, trafficLogs]);
+
+  const handleToggleProxy = async () => {
+    setProxyBusy(true);
+    setProxyErr(null);
+    try {
+      if (proxyStatus?.running) {
+        await onStopProxy();
+      } else {
+        const parsedPort = Number(portDraft);
+        if (Number.isFinite(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535) {
+          await onUpdateProxyConfig({ port: Math.round(parsedPort) });
+        }
+        await onStartProxy();
+      }
+    } catch (err) {
+      setProxyErr(err instanceof Error ? err.message : 'Failed to toggle proxy');
+    } finally {
+      setProxyBusy(false);
+    }
+  };
+
+  const handleCopy = (label: string, text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopiedUrl(label);
+    setTimeout(() => setCopiedUrl((cur) => (cur === label ? null : cur)), 1500);
+  };
+
+  const daemonConfig = daemonState?.config;
+  const ctxSliderIndex = daemonConfig
+    ? Math.max(
+        0,
+        CTX_SLIDER_STEPS.findIndex((step) => step >= daemonConfig.contextLength)
+      )
+    : 3;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-4">
+      {/* Sub-tab Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1">
+          <button
+            type="button"
+            onClick={() => setServerSubTab('traffic')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              serverSubTab === 'traffic'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            Inspecting Proxy & Traffic ({trafficLogs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setServerSubTab('daemon')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+              serverSubTab === 'daemon'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Server className="h-3.5 w-3.5" />
+            Local Ollama Daemon & Tuning
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <span>
+            Upstream:{' '}
+            <code className="font-mono text-[var(--text-primary)]">
+              {pingResult?.hostUrl ?? 'http://127.0.0.1:11434'}
+            </code>
+          </span>
+        </div>
+      </div>
+
+      {/* Sub-tab 1: Inspecting Proxy & Live Traffic Inspector */}
+      {serverSubTab === 'traffic' && (
+        <div className="space-y-4">
+          {/* Proxy Control Card */}
+          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Radio
+                  className={cn(
+                    'h-4 w-4',
+                    proxyStatus?.running
+                      ? 'animate-pulse text-[var(--success)]'
+                      : 'text-[var(--text-muted)]'
+                  )}
+                />
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                    <span>Local Inspecting HTTP Proxy</span>
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                        proxyStatus?.running
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                      )}
+                    >
+                      {proxyStatus?.running ? 'Listening' : 'Stopped'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                    Forwards native <code className="font-mono">/api/*</code> and
+                    OpenAI-compatible <code className="font-mono">/v1/*</code> requests to
+                    your active Ollama host while capturing live streaming payloads & token
+                    metrics.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={proxyBusy}
+                onClick={() => void handleToggleProxy()}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50',
+                  proxyStatus?.running ? 'bg-red-500/90' : 'bg-[var(--accent)]'
+                )}
+              >
+                {proxyBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : proxyStatus?.running ? (
+                  <Square className="h-3 w-3 fill-current" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                {proxyStatus?.running ? 'Stop Proxy' : 'Start Proxy'}
+              </button>
+            </div>
+
+            {proxyErr && (
+              <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-400">
+                {proxyErr}
+              </div>
+            )}
+
+            {/* Proxy Endpoints + Controls */}
+            <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-3 md:grid-cols-2">
+              <div className="space-y-1.5 text-xs">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Proxy Endpoints
+                </div>
+                {[
+                  {
+                    label: 'Ollama Native',
+                    url: proxyStatus?.listenUrl ?? `http://127.0.0.1:${portDraft}`
+                  },
+                  {
+                    label: 'OpenAI-Compat',
+                    url: `${proxyStatus?.listenUrl ?? `http://127.0.0.1:${portDraft}`}/v1`
+                  }
+                ].map((ep) => (
+                  <div
+                    key={ep.label}
+                    className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
+                  >
+                    <span className="text-[11px] text-[var(--text-muted)]">{ep.label}</span>
+                    <div className="flex items-center gap-1.5">
+                      <code className="font-mono text-[11px] text-[var(--text-primary)]">
+                        {ep.url}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(ep.label, ep.url)}
+                        className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        {copiedUrl === ep.label ? (
+                          <Check className="h-3 w-3 text-[var(--success)]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                    <span>Port</span>
+                    <input
+                      type="number"
+                      min={1024}
+                      max={65535}
+                      value={portDraft}
+                      onChange={(e) => setPortDraft(e.target.value)}
+                      onBlur={() => {
+                        const p = Number(portDraft);
+                        if (Number.isFinite(p) && p >= 1024 && p <= 65535) {
+                          void onUpdateProxyConfig({ port: Math.round(p) });
+                        }
+                      }}
+                      className="w-20 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                    <span>Inject Default num_ctx</span>
+                    <select
+                      value={proxyStatus?.config.injectDefaultNumCtx ?? ''}
+                      onChange={(e) =>
+                        void onUpdateProxyConfig({
+                          injectDefaultNumCtx: e.target.value
+                            ? Number(e.target.value)
+                            : null
+                        })
+                      }
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="">Off</option>
+                      <option value="8192">8K</option>
+                      <option value="16384">16K</option>
+                      <option value="32768">32K</option>
+                      <option value="65536">64K</option>
+                      <option value="131072">128K</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
+                  <span className="text-[11px] text-[var(--text-primary)]">
+                    Route Agent Harnesses (OpenCode, Hermes, etc.) Through Proxy
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(proxyStatus?.config.routeHarnessesThroughProxy)}
+                    onChange={(e) =>
+                      void onUpdateProxyConfig({
+                        routeHarnessesThroughProxy: e.target.checked
+                      })
+                    }
+                    className="accent-[var(--accent)]"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    Enable Permissive CORS Headers (<code className="font-mono">*</code>)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={proxyStatus?.config.enableCors ?? true}
+                    onChange={(e) =>
+                      void onUpdateProxyConfig({ enableCors: e.target.checked })
+                    }
+                    className="accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Traffic Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-56 flex-1 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter traffic by path, model, or status..."
+                className="w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'ollama', label: '/api/*' },
+                  { id: 'openai', label: '/v1/*' },
+                  { id: 'errors', label: 'Errors' }
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setKindFilter(pill.id)}
+                  className={cn(
+                    'rounded-md border px-2 py-1 text-[11px] transition-colors',
+                    kindFilter === pill.id
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  {pill.label}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                disabled={trafficLogs.length === 0}
+                onClick={() => {
+                  setSelectedTrafficId(null);
+                  void onClearTrafficLogs();
+                }}
+                className="ml-1 inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-red-500/40 hover:text-red-400 disabled:opacity-40"
+              >
+                <Trash2 className="h-3 w-3" />
+                Clear
+              </button>
+            </div>
+          </div>
+
+          {/* Live Traffic Table */}
+          {filteredLogs.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-panel)] p-10 text-center">
+              <Activity className="mx-auto h-7 w-7 text-[var(--text-muted)]" />
+              <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">
+                No captured traffic yet
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Start the proxy above, enable{' '}
+                <strong>Route Agent Harnesses Through Proxy</strong>, and launch OpenCode or
+                Hermes (or send requests to <code className="font-mono">127.0.0.1:11435</code>)
+                to inspect every prompt, tool call, and streaming response in real time.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
+                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-3 py-2 font-medium">Method / Path</th>
+                    <th className="px-3 py-2 font-medium">Model</th>
+                    <th className="px-3 py-2 font-medium">TTFT / Latency</th>
+                    <th className="px-3 py-2 font-medium">Tokens</th>
+                    <th className="px-3 py-2 text-right font-medium">Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLogs.map((entry) => {
+                    const isSelected = selectedTrafficId === entry.id;
+                    return (
+                      <tr
+                        key={entry.id}
+                        onClick={() => setSelectedTrafficId(entry.id)}
+                        className={cn(
+                          'cursor-pointer border-b border-[var(--border-subtle)] last:border-b-0 transition-colors',
+                          isSelected
+                            ? 'bg-[var(--accent-soft)]'
+                            : 'hover:bg-[var(--bg-hover)]'
+                        )}
+                      >
+                        <td className="px-3 py-2">
+                          {entry.status === 'in-flight' ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent)]">
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              LIVE
+                            </span>
+                          ) : (
+                            <span
+                              className={cn(
+                                'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
+                                entry.status === 'completed'
+                                  ? 'bg-emerald-500/15 text-emerald-400'
+                                  : 'bg-red-500/15 text-red-400'
+                              )}
+                            >
+                              {entry.statusCode ?? 'ERR'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px]">
+                          <span className="mr-1.5 font-semibold text-[var(--accent)]">
+                            {entry.method}
+                          </span>
+                          <span className="text-[var(--text-primary)]">{entry.path}</span>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                          {entry.model ?? '—'}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                          {entry.ttftMs !== null ? `${entry.ttftMs}ms / ` : ''}
+                          {entry.latencyMs !== null ? `${entry.latencyMs}ms` : '…'}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-[var(--text-muted)]">
+                          {entry.promptTokens !== null || entry.completionTokens !== null
+                            ? `${entry.promptTokens ?? 0} → ${entry.completionTokens ?? 0}`
+                            : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-[11px] text-[var(--text-muted)]">
+                          {formatTimeOnly(entry.timestamp)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sub-tab 2: Local Ollama Daemon & Server-Wide Tuning */}
+      {serverSubTab === 'daemon' && daemonConfig && (
+        <div className="space-y-4">
+          <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Local Ollama Server Configuration
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Configure server-wide Ollama defaults (including{' '}
+                  <code className="font-mono">OLLAMA_CONTEXT_LENGTH</code>, Flash Attention,
+                  and KV cache quantization) and launch a Studio-managed{' '}
+                  <code className="font-mono">ollama serve</code> process.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {daemonState?.managedByStudio ? (
+                  <button
+                    type="button"
+                    disabled={daemonBusy}
+                    onClick={async () => {
+                      setDaemonBusy(true);
+                      try {
+                        const res = await onStopManagedOllama();
+                        setDaemonNotice(res.message);
+                      } finally {
+                        setDaemonBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-red-500/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    Stop Managed Daemon
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={daemonBusy}
+                    onClick={async () => {
+                      setDaemonBusy(true);
+                      try {
+                        const res = await onStartManagedOllama();
+                        setDaemonNotice(res.message);
+                      } finally {
+                        setDaemonBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                  >
+                    {daemonBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    Launch Managed Ollama
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Host Status Strip */}
+            <div className="grid grid-cols-1 gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs sm:grid-cols-3">
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)] uppercase">
+                  Ollama Binary
+                </div>
+                <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-primary)]">
+                  {localStatus?.binaryPath ?? 'Not detected'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)] uppercase">
+                  systemd (ollama.service)
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  {localStatus?.systemdState ?? 'Not active / N/A'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)] uppercase">
+                  Studio-Managed Process
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  {daemonState?.managedByStudio
+                    ? `Running (PID ${daemonState.managedPid})`
+                    : 'Stopped'}
+                </div>
+              </div>
+            </div>
+
+            {daemonNotice && (
+              <div className="rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                {daemonNotice}
+              </div>
+            )}
+
+            {/* Server-Wide Context Length Slider */}
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[var(--text-primary)]">
+                  Default Context Length (<code className="font-mono">OLLAMA_CONTEXT_LENGTH</code>)
+                </span>
+                <span className="font-mono font-semibold text-[var(--accent)]">
+                  {daemonConfig.contextLength.toLocaleString()} tokens (
+                  {Math.round(daemonConfig.contextLength / 1024)}K)
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={CTX_SLIDER_STEPS.length - 1}
+                step={1}
+                value={ctxSliderIndex}
+                onChange={(e) => {
+                  const nextVal = CTX_SLIDER_STEPS[Number(e.target.value)] ?? 32768;
+                  void onSaveDaemonConfig({ contextLength: nextVal });
+                }}
+                className="w-full accent-[var(--accent)]"
+              />
+              <div className="flex justify-between font-mono text-[10px] text-[var(--text-muted)]">
+                {CTX_SLIDER_STEPS.map((step) => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => void onSaveDaemonConfig({ contextLength: step })}
+                    className={cn(
+                      'hover:text-[var(--text-primary)]',
+                      daemonConfig.contextLength === step && 'font-bold text-[var(--accent)]'
+                    )}
+                  >
+                    {step / 1024}K
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Additional Runtime Variables */}
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Bind Address (<code className="font-mono">OLLAMA_HOST</code>)
+                </span>
+                <select
+                  value={daemonConfig.hostBind}
+                  onChange={(e) => void onSaveDaemonConfig({ hostBind: e.target.value })}
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="127.0.0.1:11434">127.0.0.1:11434 (Local Only)</option>
+                  <option value="0.0.0.0:11434">0.0.0.0:11434 (Expose on LAN)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  KV Cache Quantization (<code className="font-mono">OLLAMA_KV_CACHE_TYPE</code>)
+                </span>
+                <select
+                  value={daemonConfig.kvCacheType}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({
+                      kvCacheType: e.target.value as OllamaKvCacheType
+                    })
+                  }
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="f16">f16 (Full precision, highest VRAM)</option>
+                  <option value="q8_0">q8_0 (~50% KV VRAM savings, recommended)</option>
+                  <option value="q4_0">q4_0 (~75% KV VRAM savings for huge ctx)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Max Loaded Models (<code className="font-mono">OLLAMA_MAX_LOADED_MODELS</code>)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={daemonConfig.maxLoadedModels}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({
+                      maxLoadedModels: Math.max(1, Number(e.target.value) || 1)
+                    })
+                  }
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Parallel Requests (<code className="font-mono">OLLAMA_NUM_PARALLEL</code>)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={daemonConfig.numParallel}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({
+                      numParallel: Math.max(1, Number(e.target.value) || 1)
+                    })
+                  }
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                <span className="text-[var(--text-primary)]">
+                  Flash Attention (<code className="font-mono">OLLAMA_FLASH_ATTENTION</code>)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={daemonConfig.flashAttention}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({ flashAttention: e.target.checked })
+                  }
+                  className="accent-[var(--accent)]"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                <span className="text-[var(--text-primary)]">
+                  Allow All CORS Origins (<code className="font-mono">OLLAMA_ORIGINS=*</code>)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={daemonConfig.allowCors}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({ allowCors: e.target.checked })
+                  }
+                  className="accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Managed Daemon Logs */}
+          {daemonState && daemonState.recentLogs.length > 0 && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+              <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Managed Daemon Output
+              </h3>
+              <pre className="max-h-56 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-rail)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                {daemonState.recentLogs.join('\n')}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

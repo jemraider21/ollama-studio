@@ -21,6 +21,17 @@
   <url type="bugtracker">https://github.com/jemraider21/ollama-studio/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.0" date="2026-11-29">
+      <description>
+        <p>
+          Ollama Studio v1.0.0: Zero-import Ollama model library and runtime tuning,
+          Ollama Library + Hugging Face GGUF discovery with VRAM fit filters, encrypted Cloud AI
+          providers, SQLite streaming Chat Playground with branch lineage, Bionic-style Agent
+          Harness Workspace (OpenCode, Hermes, Aider, Claude Code, Custom CLI), and Local
+          Inspecting Traffic Proxy with Ollama daemon management.
+        </p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-29">
       <description>
         <p>Initial Phase 0 project bootstrap with Electron + React + TypeScript shell and Flatpak packaging.</p>

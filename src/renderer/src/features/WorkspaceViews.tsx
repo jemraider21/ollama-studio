@@ -23,6 +23,13 @@ import type {
   RunningOllamaModel
 } from '@shared/types/ollama';
 import type { ProviderConfig } from '@shared/types/providers';
+import type {
+  OllamaDaemonConfig,
+  OllamaDaemonState,
+  ProxyConfig,
+  ProxyStatus,
+  TrafficLogEntry
+} from '@shared/types/server';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
@@ -35,6 +42,8 @@ import { HarnessSidebar } from './harnesses/HarnessSidebar';
 import { HarnessWorkspaceView } from './harnesses/HarnessWorkspaceView';
 import { LibraryInspector } from './library/LibraryInspector';
 import { LibraryView } from './library/LibraryView';
+import { ServerView } from './server/ServerView';
+import { TrafficDetailInspector } from './server/TrafficDetailInspector';
 import { SettingsView } from './settings/SettingsView';
 
 interface LeftSidebarProps {
@@ -251,18 +260,63 @@ export function LeftSidebarContent({
     );
   }
 
-  const upcomingLists = ['Local Daemon & Hosts', 'Inspecting Proxy (Phase 4)'];
+  const serverSubTab = useAppStore((s) => s.serverSubTab);
+  const setServerSubTab = useAppStore((s) => s.setServerSubTab);
+  const trafficLogs = useAppStore((s) => s.trafficLogs);
 
   return (
-    <div className="space-y-1">
-      {upcomingLists.map((entry) => (
-        <div
-          key={entry}
-          className="rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)]"
-        >
-          {entry}
+    <div className="space-y-4">
+      <div className="space-y-1">
+        {(
+          [
+            { id: 'traffic' as const, label: 'Proxy & Traffic', badge: trafficLogs.length },
+            { id: 'daemon' as const, label: 'Local Daemon & Tuning', badge: null }
+          ]
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setServerSubTab(item.id)}
+            className={cn(
+              'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+              serverSubTab === item.id
+                ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <span>{item.label}</span>
+            {item.badge !== null && (
+              <span className="font-mono text-[10px] opacity-80">{item.badge}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="border-t border-[var(--border-subtle)] pt-3">
+        <div className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+          Upstream Host
         </div>
-      ))}
+        <div className="space-y-0.5">
+          {hosts.map((host) => (
+            <button
+              key={host.id}
+              type="button"
+              onClick={() => setActiveHost(host.id, host.url)}
+              className={cn(
+                'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+                activeHostId === host.id
+                  ? 'bg-[var(--bg-elevated)] font-medium text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              )}
+            >
+              <span className="truncate">{host.name}</span>
+              {activeHostId === host.id && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -311,13 +365,19 @@ interface MainWorkspaceProps {
   }) => Promise<void>;
   onHarnessesChanged: () => void;
   onRefreshHarnessHealth: () => void;
+  proxyStatus: ProxyStatus | null;
+  trafficLogs: TrafficLogEntry[];
+  daemonState?: OllamaDaemonState;
+  onStartProxy: () => Promise<void>;
+  onStopProxy: () => Promise<void>;
+  onUpdateProxyConfig: (patch: Partial<ProxyConfig>) => Promise<void>;
+  onClearTrafficLogs: () => Promise<void>;
+  onSaveDaemonConfig: (patch: Partial<OllamaDaemonConfig>) => Promise<void>;
+  onStartManagedOllama: () => Promise<{ started: boolean; message: string }>;
+  onStopManagedOllama: () => Promise<{ stopped: boolean; message: string }>;
 }
 
 export function MainWorkspaceContent(props: MainWorkspaceProps) {
-  const selectedModel = useAppStore((s) => s.selectedModel);
-  const setActiveTab = useAppStore((s) => s.setActiveTab);
-  const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
-
   if (props.activeTab === 'harnesses') {
     return (
       <HarnessWorkspaceView
@@ -394,54 +454,21 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
     );
   }
 
-  const upcomingMeta = {
-    title: 'Local Server & Traffic Inspector',
-    phase: 'Phase 4',
-    description:
-      'Manage local Ollama daemon environment variables and inspect live /api/* and /v1/* traffic routed from agent harnesses through Ollama Studio’s built-in inspecting proxy.'
-  };
-
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-base font-semibold text-[var(--text-primary)]">
-            {upcomingMeta.title}
-          </h1>
-          <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-            {upcomingMeta.phase}
-          </span>
-        </div>
-        <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          {upcomingMeta.description}
-        </p>
-
-        {selectedModel && (
-          <div className="mt-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
-            <span className="text-[var(--text-muted)]">Active Unified Model: </span>
-            <span className="font-mono font-medium text-[var(--text-primary)]">
-              {selectedModel.displayName}
-            </span>{' '}
-            <span className="text-[var(--text-muted)]">({selectedModel.providerName})</span>
-          </div>
-        )}
-
-        {props.activeTab === 'server' && (
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('settings');
-                setSettingsSubTab('hosts');
-              }}
-              className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
-            >
-              Manage Ollama Hosts Now →
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    <ServerView
+      pingResult={props.pingResult}
+      localStatus={props.localStatus}
+      proxyStatus={props.proxyStatus}
+      trafficLogs={props.trafficLogs}
+      daemonState={props.daemonState}
+      onStartProxy={props.onStartProxy}
+      onStopProxy={props.onStopProxy}
+      onUpdateProxyConfig={props.onUpdateProxyConfig}
+      onClearTrafficLogs={props.onClearTrafficLogs}
+      onSaveDaemonConfig={props.onSaveDaemonConfig}
+      onStartManagedOllama={props.onStartManagedOllama}
+      onStopManagedOllama={props.onStopManagedOllama}
+    />
   );
 }
 
@@ -480,6 +507,14 @@ export function RightInspectorContent({
     tuning: OllamaModelTuningParams
   ) => Promise<void>;
 }) {
+  const trafficLogs = useAppStore((s) => s.trafficLogs);
+  const selectedTrafficId = useAppStore((s) => s.selectedTrafficId);
+
+  if (activeTab === 'server') {
+    const selectedEntry = trafficLogs.find((t) => t.id === selectedTrafficId) ?? null;
+    return <TrafficDetailInspector entry={selectedEntry} />;
+  }
+
   if (activeTab === 'harnesses') {
     return (
       <HarnessInspector

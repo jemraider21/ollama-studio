@@ -1,6 +1,6 @@
 {
   "name": "ollama-studio",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Linux-first, Flatpak-ready desktop studio for Ollama with pluggable model discovery, Cloud AI providers, and a harness-agnostic agent workspace.",
   "license": "GPL-3.0-only",
   "author": "jemraider21",

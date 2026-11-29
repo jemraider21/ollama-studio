@@ -20,6 +20,11 @@ import type {
   PullJob
 } from '@shared/types/ollama';
 import type { ModelSearchQuery, SaveProviderInput } from '@shared/types/providers';
+import type {
+  OllamaDaemonConfig,
+  ProxyConfig,
+  TrafficLogEntry
+} from '@shared/types/server';
 import { ChatStreamManager } from '../chat/streamEngine';
 import { ChatStore } from '../db/chatStore';
 import {
@@ -50,9 +55,11 @@ import {
   showOllamaModel,
   unloadOllamaModel
 } from '../ollama/client';
+import { OllamaDaemonManager } from '../ollama/daemonManager';
 import { detectLocalOllama, startLocalOllama } from '../ollama/discovery';
 import { PullQueueManager } from '../ollama/pullQueue';
 import { ProviderRegistry } from '../providers/registry';
+import { InspectingProxyServer } from '../proxy/inspectingProxy';
 import { ConfigStore } from '../storage/configStore';
 import { SecretStore } from '../storage/secretStore';
 
@@ -75,9 +82,22 @@ export function registerIpcHandlers(): void {
   const projectStore = new ProjectStore();
   const harnessRegistry = new HarnessRegistry();
   const ptyManager = new PtySessionManager();
+  const inspectingProxy = new InspectingProxyServer();
+  const daemonManager = new OllamaDaemonManager();
 
   app.on('before-quit', () => {
     ptyManager.killAll();
+    void inspectingProxy.stop();
+    void daemonManager.stopManaged();
+  });
+
+  // Broadcast live traffic logs to all renderer windows
+  inspectingProxy.subscribe((logs: TrafficLogEntry[]) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('proxy:trafficUpdated', logs);
+      }
+    }
   });
 
   const buildLaunchContext = (input: LaunchHarnessPtyInput): HarnessLaunchContext => {
@@ -88,20 +108,29 @@ export function registerIpcHandlers(): void {
 
     const defaultOllama =
       configStore.listHosts().find((h) => h.isDefault)?.url ?? DEFAULT_OLLAMA_HOST;
+    const proxyStatus = inspectingProxy.getStatus();
+    const useProxyForOllama =
+      proxyStatus.running && proxyStatus.config.routeHarnessesThroughProxy;
 
     if (input.providerId.startsWith('ollama-host:')) {
       const hostId = input.hostId ?? input.providerId.slice('ollama-host:'.length);
       const host = configStore.listHosts().find((h) => h.id === hostId);
-      const ollamaUrl = normalizeHostUrl(host?.url ?? defaultOllama);
+      const directOllamaUrl = normalizeHostUrl(host?.url ?? defaultOllama);
+      const effectiveOllamaUrl = useProxyForOllama
+        ? normalizeHostUrl(proxyStatus.listenUrl)
+        : directOllamaUrl;
+
       return {
         projectId: project.id,
         projectDir: project.rootPath,
         harnessId: input.harnessId,
         providerId: input.providerId,
-        providerName: host?.name ?? 'Local Ollama',
+        providerName: useProxyForOllama
+          ? `${host?.name ?? 'Local Ollama'} (via Proxy)`
+          : (host?.name ?? 'Local Ollama'),
         providerType: 'ollama-host',
-        baseUrl: `${ollamaUrl}/v1`,
-        ollamaUrl,
+        baseUrl: `${effectiveOllamaUrl}/v1`,
+        ollamaUrl: effectiveOllamaUrl,
         modelId: input.modelId,
         apiKey: null,
         modelTuning: project.modelTuning,
@@ -483,4 +512,37 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('pty:kill', (_event, sessionId: string) => {
     ptyManager.killSession(sessionId);
   });
+
+  // Phase 4: Local Server, Inspecting Proxy & Ollama Daemon Manager
+  ipcMain.handle('proxy:getStatus', () => inspectingProxy.getStatus());
+
+  ipcMain.handle('proxy:updateConfig', (_event, patch: Partial<ProxyConfig>) =>
+    inspectingProxy.updateConfig(patch)
+  );
+
+  ipcMain.handle('proxy:start', (_event, targetHostUrl?: string) =>
+    inspectingProxy.start(targetHostUrl)
+  );
+
+  ipcMain.handle('proxy:stop', () => inspectingProxy.stop());
+
+  ipcMain.handle('proxy:setTarget', (_event, targetHostUrl: string) =>
+    inspectingProxy.setTargetHostUrl(targetHostUrl)
+  );
+
+  ipcMain.handle('proxy:listLogs', () => inspectingProxy.listLogs());
+
+  ipcMain.handle('proxy:clearLogs', () => {
+    inspectingProxy.clearLogs();
+  });
+
+  ipcMain.handle('daemon:getState', () => daemonManager.getState());
+
+  ipcMain.handle('daemon:saveConfig', (_event, patch: Partial<OllamaDaemonConfig>) =>
+    daemonManager.saveConfig(patch)
+  );
+
+  ipcMain.handle('daemon:startManaged', () => daemonManager.startManaged());
+
+  ipcMain.handle('daemon:stopManaged', () => daemonManager.stopManaged());
 }

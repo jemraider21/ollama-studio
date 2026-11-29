@@ -12,6 +12,7 @@ import type {
 } from '@shared/types/chat';
 import type { ProjectKind, ProjectWorkspace } from '@shared/types/harnesses';
 import type { OllamaModelTuningParams } from '@shared/types/ollama';
+import type { OllamaDaemonConfig, ProxyConfig } from '@shared/types/server';
 import { AppShell } from '@renderer/components/layout/AppShell';
 import {
   clearPtyBuffer,
@@ -54,11 +55,31 @@ function StudioRoot() {
   const updatePtySessionStatus = useAppStore((s) => s.updatePtySessionStatus);
   const markPtySessionExited = useAppStore((s) => s.markPtySessionExited);
   const removePtySession = useAppStore((s) => s.removePtySession);
+  const proxyStatus = useAppStore((s) => s.proxyStatus);
+  const setProxyStatus = useAppStore((s) => s.setProxyStatus);
+  const trafficLogs = useAppStore((s) => s.trafficLogs);
+  const setTrafficLogs = useAppStore((s) => s.setTrafficLogs);
 
   const [isStartingLocal, setIsStartingLocal] = useState(false);
   const [startMessage, setStartMessage] = useState<string | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const completedCountRef = useRef(0);
+
+  // Proxy status & live traffic log subscription
+  useEffect(() => {
+    void window.ollamaStudio.getProxyStatus().then(setProxyStatus);
+    void window.ollamaStudio.listTrafficLogs().then(setTrafficLogs);
+    const unsubscribe = window.ollamaStudio.onTrafficLogsUpdated((logs) => {
+      setTrafficLogs(logs);
+      void window.ollamaStudio.getProxyStatus().then(setProxyStatus);
+    });
+    return unsubscribe;
+  }, [setProxyStatus, setTrafficLogs]);
+
+  // Keep proxy upstream synced to active Ollama host
+  useEffect(() => {
+    void window.ollamaStudio.setProxyTarget(activeHostUrl).then(setProxyStatus);
+  }, [activeHostUrl, setProxyStatus]);
 
   // Global PTY stream event subscription (preserves terminal buffers & live agent status across tab switches)
   useEffect(() => {
@@ -224,6 +245,12 @@ function StudioRoot() {
     enabled: Boolean(activeProject?.rootPath)
   });
 
+  const daemonStateQuery = useQuery({
+    queryKey: ['daemon-state'],
+    queryFn: () => window.ollamaStudio.getDaemonState(),
+    refetchInterval: activeTab === 'server' ? 5000 : false
+  });
+
   const harnessHealthMap = useMemo(
     () => new Map((harnessHealthQuery.data ?? []).map((h) => [h.harnessId, h])),
     [harnessHealthQuery.data]
@@ -282,6 +309,49 @@ function StudioRoot() {
     });
     void projectsQuery.refetch();
     void qc.invalidateQueries({ queryKey: ['harness-launch-preview'] });
+  };
+
+  const handleStartProxy = async () => {
+    const status = await window.ollamaStudio.startProxy(activeHostUrl);
+    setProxyStatus(status);
+    void qc.invalidateQueries({ queryKey: ['harness-launch-preview'] });
+  };
+
+  const handleStopProxy = async () => {
+    const status = await window.ollamaStudio.stopProxy();
+    setProxyStatus(status);
+    void qc.invalidateQueries({ queryKey: ['harness-launch-preview'] });
+  };
+
+  const handleUpdateProxyConfig = async (patch: Partial<ProxyConfig>) => {
+    const status = await window.ollamaStudio.updateProxyConfig(patch);
+    setProxyStatus(status);
+    void qc.invalidateQueries({ queryKey: ['harness-launch-preview'] });
+  };
+
+  const handleClearTrafficLogs = async () => {
+    await window.ollamaStudio.clearTrafficLogs();
+    setTrafficLogs([]);
+  };
+
+  const handleSaveDaemonConfig = async (patch: Partial<OllamaDaemonConfig>) => {
+    await window.ollamaStudio.saveDaemonConfig(patch);
+    void daemonStateQuery.refetch();
+  };
+
+  const handleStartManagedOllama = async () => {
+    const res = await window.ollamaStudio.startManagedOllama();
+    void daemonStateQuery.refetch();
+    void localDetectQuery.refetch();
+    refreshLibrary();
+    return { started: res.started, message: res.message };
+  };
+
+  const handleStopManagedOllama = async () => {
+    const res = await window.ollamaStudio.stopManagedOllama();
+    void daemonStateQuery.refetch();
+    refreshLibrary();
+    return { stopped: res.stopped, message: res.message };
   };
 
   // Select the most recent chat session automatically if none is selected
@@ -507,6 +577,16 @@ function StudioRoot() {
             void harnessHealthQuery.refetch();
           }}
           onRefreshHarnessHealth={() => void harnessHealthQuery.refetch()}
+          proxyStatus={proxyStatus}
+          trafficLogs={trafficLogs}
+          daemonState={daemonStateQuery.data}
+          onStartProxy={handleStartProxy}
+          onStopProxy={handleStopProxy}
+          onUpdateProxyConfig={handleUpdateProxyConfig}
+          onClearTrafficLogs={handleClearTrafficLogs}
+          onSaveDaemonConfig={handleSaveDaemonConfig}
+          onStartManagedOllama={handleStartManagedOllama}
+          onStopManagedOllama={handleStopManagedOllama}
         />
       }
       rightSidebarContent={
