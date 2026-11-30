@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type {
   ChatAttachment,
   ChatInferenceParams,
@@ -38,6 +39,7 @@ import { ChatView } from './chat/ChatView';
 import { DiscoverView } from './discover/DiscoverView';
 import { HarnessInspector } from './harnesses/HarnessInspector';
 import { HarnessSidebar } from './harnesses/HarnessSidebar';
+import type { PaneNode } from './harnesses/paneTree';
 import { HarnessWorkspaceView } from './harnesses/HarnessWorkspaceView';
 import { LibraryInspector } from './library/LibraryInspector';
 import { LibraryView } from './library/LibraryView';
@@ -49,7 +51,7 @@ interface LeftSidebarProps {
   activeTab: NavigationTab;
   hosts: OllamaHostProfile[];
   providers: ProviderConfig[];
-  installedCount: number;
+  installedCount: number | string;
   runningCount: number;
   pullCount: number;
   chatSessions: ChatSessionSummary[];
@@ -336,6 +338,7 @@ export function LeftSidebarContent({
 }
 
 interface MainWorkspaceProps {
+  activeHost?: OllamaHostProfile;
   activeTab: NavigationTab;
   runtimeInfo?: AppRuntimeInfo;
   hardwareInfo?: HardwareInfo;
@@ -393,9 +396,16 @@ interface MainWorkspaceProps {
 }
 
 export function MainWorkspaceContent(props: MainWorkspaceProps) {
+  const [paneTreesByProject, setPaneTreesByProject] = useState<Record<string, PaneNode>>({});
+  const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
+
   if (props.activeTab === 'harnesses') {
     return (
       <HarnessWorkspaceView
+        paneTreesByProject={paneTreesByProject}
+        setPaneTreesByProject={setPaneTreesByProject}
+        focusedPaneId={focusedPaneId}
+        setFocusedPaneId={setFocusedPaneId}
         project={props.activeProject}
         gitStatus={props.activeProjectGitStatus}
         harnesses={props.harnesses}
@@ -430,6 +440,7 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
   if (props.activeTab === 'library') {
     return (
       <LibraryView
+        activeHost={props.activeHost}
         pingResult={props.pingResult}
         localStatus={props.localStatus}
         installedModels={props.installedModels}
@@ -472,6 +483,7 @@ export function MainWorkspaceContent(props: MainWorkspaceProps) {
 
   return (
     <ServerView
+      activeHost={props.activeHost}
       pingResult={props.pingResult}
       localStatus={props.localStatus}
       installedModels={props.installedModels}

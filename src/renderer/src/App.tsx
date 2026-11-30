@@ -457,9 +457,19 @@ function StudioRoot() {
 
   const handleDeleteModel = async (modelName: string) => {
     await window.ollamaStudio.deleteModel(modelName, activeHostUrl);
-    void installedQuery.refetch();
-    void runningQuery.refetch();
-    void allModelsQuery.refetch();
+    const [, , inventory] = await Promise.all([
+      installedQuery.refetch(),
+      runningQuery.refetch(),
+      allModelsQuery.refetch()
+    ]);
+    const { selectedModel: current, setSelectedModel } = useAppStore.getState();
+    const providerId = `ollama-host:${activeHostId}`;
+    if (current?.providerId === providerId && current.id === modelName) {
+      const replacement = inventory.data?.find((model) =>
+        model.providerId !== providerId || model.id !== modelName
+      );
+      setSelectedModel(replacement ?? null);
+    }
   };
 
   const handleNewChat = async () => {
@@ -577,15 +587,14 @@ function StudioRoot() {
   const runningModels = runningQuery.data ?? [];
   const hosts = hostsQuery.data ?? [];
   const providers = providersQuery.data ?? [];
-  const activeHostName =
-    hosts.find((h) => h.id === activeHostId)?.name ?? 'Local Ollama';
+  const activeHost = hosts.find((host) => host.id === activeHostId);
 
   return (
     <AppShell
       runtimeInfo={runtimeQuery.data}
       hardwareInfo={hardwareQuery.data}
       pingResult={pingQuery.data}
-      activeHostName={activeHostName}
+      activeHost={activeHost}
       runningModels={runningModels}
       allModels={allModelsQuery.data ?? []}
       isLoadingModels={allModelsQuery.isFetching || runningQuery.isFetching}
@@ -603,7 +612,7 @@ function StudioRoot() {
           activeTab={activeTab}
           hosts={hosts}
           providers={providers}
-          installedCount={installedModels.length}
+          installedCount={pingQuery.data?.connected === false ? '—' : installedModels.length}
           runningCount={runningModels.length}
           pullCount={pullJobs.length}
           chatSessions={chatSessionsQuery.data ?? []}
@@ -626,6 +635,7 @@ function StudioRoot() {
       }
       mainContent={
         <MainWorkspaceContent
+          activeHost={activeHost}
           activeTab={activeTab}
           runtimeInfo={runtimeQuery.data}
           hardwareInfo={hardwareQuery.data}

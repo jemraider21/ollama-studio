@@ -71,6 +71,7 @@ export class PullQueueManager {
     this.controllers.set(id, controller);
     this.emit();
 
+    const layers = new Map<string, { completed: number; total: number }>();
     let lastBytes = 0;
     let lastTimestamp = Date.now();
 
@@ -82,8 +83,18 @@ export class PullQueueManager {
         if (!current) return;
 
         const now = Date.now();
-        const completed = chunk.completed ?? current.completedBytes;
-        const total = chunk.total ?? current.totalBytes;
+        let completed = current.completedBytes;
+        let total = current.totalBytes;
+        if (chunk.digest) {
+          const previous = layers.get(chunk.digest) ?? { completed: 0, total: 0 };
+          const layer = {
+            completed: chunk.completed ?? previous.completed,
+            total: chunk.total ?? previous.total
+          };
+          layers.set(chunk.digest, layer);
+          completed += layer.completed - previous.completed;
+          total += layer.total - previous.total;
+        }
 
         let bytesPerSec = current.bytesPerSec;
         const dtSec = (now - lastTimestamp) / 1000;

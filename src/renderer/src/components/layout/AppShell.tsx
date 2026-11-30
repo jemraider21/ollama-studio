@@ -12,7 +12,7 @@ import {
   Settings
 } from 'lucide-react';
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
-import type { HardwareInfo, PullJob, RunningOllamaModel } from '@shared/types/ollama';
+import type { HardwareInfo, OllamaHostProfile, PullJob, RunningOllamaModel } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
@@ -38,7 +38,7 @@ interface AppShellProps {
   runtimeInfo?: AppRuntimeInfo;
   hardwareInfo?: HardwareInfo;
   pingResult?: OllamaPingResult;
-  activeHostName: string;
+  activeHost?: OllamaHostProfile;
   runningModels: RunningOllamaModel[];
   allModels: InferenceModel[];
   isLoadingModels: boolean;
@@ -57,7 +57,7 @@ export function AppShell({
   runtimeInfo,
   hardwareInfo,
   pingResult,
-  activeHostName,
+  activeHost,
   runningModels,
   allModels,
   isLoadingModels,
@@ -219,7 +219,7 @@ export function AppShell({
 
         {/* Collapsible Left Sidebar */}
         {leftSidebarOpen && (
-          <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <aside className="flex w-60 max-w-[20%] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 {activeNavLabel}
@@ -235,26 +235,26 @@ export function AppShell({
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Bar */}
           <header className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
                 onClick={toggleLeftSidebar}
                 title="Toggle left sidebar"
-                className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
-              <span className="font-semibold text-[var(--text-primary)]">
+              <span title={activeNavLabel} className="truncate font-semibold text-[var(--text-primary)]">
                 {activeNavLabel}
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 max-w-[calc(100%-2.5rem)] items-center gap-2">
               <PullQueuePopover pullJobs={pullJobs} />
               <UnifiedModelPicker
                 models={allModels}
                 runningModels={runningModels}
-                activeHostName={activeHostName}
+                activeHost={activeHost}
                 isLoading={isLoadingModels}
                 onRefresh={onRefreshModels}
                 onLoadModel={onLoadModel}
@@ -264,7 +264,7 @@ export function AppShell({
                 type="button"
                 onClick={toggleRightSidebar}
                 title="Toggle right inspector"
-                className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <PanelRight className="h-4 w-4" />
               </button>
@@ -286,7 +286,7 @@ export function AppShell({
 
         {/* Collapsible Right Inspector */}
         {rightSidebarOpen && (
-          <aside className="flex w-76 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <aside className="flex w-76 max-w-[24%] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             <div className="flex h-10 items-center justify-between border-b border-[var(--border-subtle)] px-3">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Inspector
@@ -307,8 +307,8 @@ export function AppShell({
 
       {/* Persistent Bottom Status Bar */}
       {appearance.showStatusBar && (
-        <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-3 text-[11px] text-[var(--text-secondary)]">
-        <div className="flex min-w-0 items-center gap-3">
+        <footer className="flex min-h-7 shrink-0 flex-wrap items-center justify-between gap-x-2 whitespace-nowrap border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-3 text-[11px] text-[var(--text-secondary)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3">
           <button
             type="button"
             onClick={onRefreshPing}
@@ -369,7 +369,7 @@ export function AppShell({
             title="Open Loaded Models & Tuning in Server & Proxy"
             className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
           >
-            Loaded: {runningModels.length}
+            Loaded: {pingResult?.connected === false ? '—' : runningModels.length}
           </button>
 
           {activePull && (

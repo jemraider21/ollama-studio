@@ -2,6 +2,7 @@
 
 :root,
 [data-theme='dark'] {
+  color-scheme: dark;
   --bg-canvas: #0b0d12;
   --bg-rail: #090b10;
   --bg-panel: #11151e;
@@ -20,6 +21,7 @@
 }
 
 [data-theme='light'] {
+  color-scheme: light;
   --bg-canvas: #f4f6fa;
   --bg-rail: #eaeef5;
   --bg-panel: #ffffff;

@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   inferModelSource,
   normalizeHostUrl,
   parseNumCtxFromParameters,
-  parseShowModelResponse
+  parseShowModelResponse,
+  pullOllamaModelStream
 } from './client';
 
 describe('ollama client helpers', () => {
@@ -57,5 +58,20 @@ describe('ollama client helpers', () => {
     expect(info.tunedNumCtx).toBe(65536);
     expect(info.tunedTemperature).toBe(0.6);
     expect(info.tunedNumGpu).toBe(42);
+  });
+});
+
+describe('Ollama pull stream', () => {
+  it.each([
+    ['{"error":"manifest not found"}', 'manifest not found'],
+    ['{"status":"pulling manifest"}\n', 'before Ollama reported success']
+  ])('rejects a failed or incomplete response: %s', async (body, error) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body));
+    try {
+      await expect(pullOllamaModelStream('test', 'http://localhost', { onChunk: vi.fn() }))
+        .rejects.toThrow(error);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });

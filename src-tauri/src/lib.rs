@@ -329,12 +329,15 @@ async fn ollama_copy_model(
 // ─── Pull Queue ─────────────────────────────────────────────────────────────
 
 #[tauri::command]
-fn ollama_start_pull(state: State<'_, AppState>, input: StartPullInput) -> PullJob {
+async fn ollama_start_pull(
+    state: State<'_, AppState>,
+    input: StartPullInput,
+) -> Result<PullJob, String> {
     let headers = state.core.find_host_headers(Some(&input.host_url));
-    state
+    Ok(state
         .core
         .pull_queue
-        .start_pull(state.core.client.clone(), input, headers)
+        .start_pull(state.core.client.clone(), input, headers))
 }
 
 #[tauri::command]
@@ -518,7 +521,7 @@ fn chat_export_session(
 }
 
 #[tauri::command]
-fn chat_send_message(
+async fn chat_send_message(
     state: State<'_, AppState>,
     input: SendChatMessageInput,
 ) -> Result<SendChatMessageResponse, String> {
@@ -883,12 +886,15 @@ fn activity_clear(state: State<'_, AppState>) -> ActivityStreamState {
 }
 
 #[tauri::command]
-fn activity_set_system_tail(state: State<'_, AppState>, enabled: bool) -> ActivityStreamState {
-    if enabled {
+async fn activity_set_system_tail(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<ActivityStreamState, String> {
+    Ok(if enabled {
         state.core.activity.start_system_ollama_tail()
     } else {
         state.core.activity.stop_system_ollama_tail()
-    }
+    })
 }
 
 // ─── Settings & Ollama Runtime Manager ──────────────────────────────────────

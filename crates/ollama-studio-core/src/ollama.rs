@@ -11,7 +11,9 @@ use crate::types::{
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
-use futures_util::StreamExt;
+use futures_util::{StreamExt, TryStreamExt};
+use tokio_util::io::StreamReader;
+use tokio_util::sync::CancellationToken;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -930,6 +932,7 @@ pub async fn control_systemd_ollama(action: &str) -> SystemdControlResult {
 
 #[derive(Deserialize)]
 struct PullProgressChunk {
+    #[serde(default)]
     status: String,
     digest: Option<String>,
     total: Option<u64>,
@@ -986,15 +989,13 @@ impl PullQueueManager {
         input: StartPullInput,
         headers: Option<HashMap<String, String>>,
     ) -> PullJob {
-        {
-            let guard = self.jobs.lock().unwrap();
-            for existing in guard.values() {
-                if existing.model_ref == input.model_ref
-                    && existing.host_url == input.host_url
-                    && matches!(existing.status.as_str(), "queued" | "pulling" | "verifying")
-                {
-                    return existing.clone();
-                }
+        let mut jobs_guard = self.jobs.lock().unwrap();
+        for existing in jobs_guard.values() {
+            if existing.model_ref == input.model_ref
+                && existing.host_url == input.host_url
+                && matches!(existing.status.as_str(), "queued" | "pulling" | "verifying")
+            {
+                return existing.clone();
             }
         }
 
@@ -1018,8 +1019,9 @@ impl PullQueueManager {
         };
 
         let (cancel_tx, mut cancel_rx) = oneshot::channel();
-        self.jobs.lock().unwrap().insert(id.clone(), job.clone());
+        jobs_guard.insert(id.clone(), job.clone());
         self.cancels.lock().unwrap().insert(id.clone(), cancel_tx);
+        drop(jobs_guard);
         self.emit();
 
         let jobs = Arc::clone(&self.jobs);
@@ -1061,112 +1063,83 @@ impl PullQueueManager {
                 }
             };
 
-            let mut stream = resp.bytes_stream();
-            let mut buffer = String::new();
-            let mut last_bytes: u64 = 0;
+            let stream = resp.bytes_stream().map_err(std::io::Error::other);
+            let mut lines = BufReader::new(StreamReader::new(stream)).lines();
+            let mut layers: HashMap<String, (u64, u64)> = HashMap::new();
+            let mut last_bytes = 0;
             let mut last_ts = Instant::now();
             let mut last_emit = Instant::now();
 
-            loop {
-                let next_chunk = tokio::select! {
-                    _ = &mut cancel_rx => {
-                        mark_pull_cancelled(&jobs, &tx, &job_id);
-                        cancels.lock().unwrap().remove(&job_id);
-                        return;
-                    }
-                    item = stream.next() => item,
-                };
-
-                let Some(chunk_res) = next_chunk else {
-                    break;
-                };
-                let bytes = match chunk_res {
-                    Ok(b) => b,
-                    Err(e) => {
-                        mark_pull_error(&jobs, &tx, &job_id, e.to_string());
-                        cancels.lock().unwrap().remove(&job_id);
-                        return;
-                    }
-                };
-
-                buffer.push_str(&String::from_utf8_lossy(&bytes));
-                while let Some(nl) = buffer.find('\n') {
-                    let line = buffer[..nl].trim().to_string();
-                    buffer.drain(..=nl);
-                    if line.is_empty() {
-                        continue;
-                    }
-                    let Ok(parsed) = serde_json::from_str::<PullProgressChunk>(&line) else {
-                        continue;
+            let result: Result<()> = async {
+                loop {
+                    let line = tokio::select! {
+                        _ = &mut cancel_rx => {
+                            mark_pull_cancelled(&jobs, &tx, &job_id);
+                            return Ok(());
+                        }
+                        line = lines.next_line() => line?,
                     };
-                    if let Some(err_msg) = parsed.error {
-                        mark_pull_error(&jobs, &tx, &job_id, err_msg);
-                        cancels.lock().unwrap().remove(&job_id);
-                        return;
+                    let line = line.ok_or_else(|| anyhow!("Pull stream ended before Ollama reported success"))?;
+                    if line.trim().is_empty() {
+                        continue;
                     }
-
-                    let mut should_emit = false;
+                    let chunk: PullProgressChunk = serde_json::from_str(&line)?;
+                    if let Some(message) = chunk.error {
+                        return Err(anyhow!(message));
+                    }
+                    let success = chunk.status.eq_ignore_ascii_case("success");
                     {
                         let mut guard = jobs.lock().unwrap();
-                        if let Some(cur) = guard.get_mut(&job_id) {
-                            let completed = parsed.completed.unwrap_or(cur.completed_bytes);
-                            let total = parsed.total.unwrap_or(cur.total_bytes);
-                            let dt = last_ts.elapsed().as_secs_f64();
-                            if dt >= 0.4 && completed >= last_bytes {
-                                cur.bytes_per_sec = ((completed - last_bytes) as f64 / dt).round() as u64;
-                                last_bytes = completed;
-                                last_ts = Instant::now();
+                        let Some(job) = guard.get_mut(&job_id) else {
+                            return Ok(());
+                        };
+                        if let Some(digest) = chunk.digest {
+                            let layer = layers.entry(digest.clone()).or_default();
+                            if let Some(completed) = chunk.completed {
+                                layer.0 = completed;
                             }
-                            let pct = if total > 0 {
-                                ((completed as f64 / total as f64) * 100.0).round().min(100.0) as u64
-                            } else {
-                                cur.percent
-                            };
-                            let lower = parsed.status.to_ascii_lowercase();
-                            let status = if lower.contains("verifying") {
+                            if let Some(total) = chunk.total {
+                                layer.1 = total;
+                            }
+                            job.digest = Some(digest);
+                            job.completed_bytes = layers.values().map(|l| l.0).sum();
+                            job.total_bytes = layers.values().map(|l| l.1).sum();
+                        }
+                        let dt = last_ts.elapsed().as_secs_f64();
+                        if dt >= 0.4 {
+                            job.bytes_per_sec = (job.completed_bytes.saturating_sub(last_bytes) as f64 / dt).round() as u64;
+                            last_bytes = job.completed_bytes;
+                            last_ts = Instant::now();
+                        }
+                        job.status_text = chunk.status;
+                        if success {
+                            job.status = "completed".into();
+                            job.finished_at = Some(Utc::now().to_rfc3339());
+                            job.bytes_per_sec = 0;
+                            job.percent = 100;
+                        } else {
+                            job.status = if job.status_text.contains("verifying") {
                                 "verifying"
-                            } else if lower == "success" {
-                                "completed"
                             } else {
                                 "pulling"
-                            };
-                            cur.status = status.to_string();
-                            cur.status_text = parsed.status;
-                            if parsed.digest.is_some() {
-                                cur.digest = parsed.digest;
-                            }
-                            cur.completed_bytes = completed;
-                            cur.total_bytes = total;
-                            cur.percent = if status == "completed" { 100 } else { pct };
-                            if status == "completed" {
-                                cur.bytes_per_sec = 0;
-                                cur.finished_at = Some(Utc::now().to_rfc3339());
-                                should_emit = true;
-                            } else if last_emit.elapsed() >= Duration::from_millis(120) {
-                                last_emit = Instant::now();
-                                should_emit = true;
+                            }.into();
+                            if job.total_bytes > 0 {
+                                job.percent = (100.0 * job.completed_bytes as f64 / job.total_bytes as f64).round().min(100.0) as u64;
                             }
                         }
                     }
-                    if should_emit {
+                    if success || last_emit.elapsed() >= Duration::from_millis(120) {
                         emit_jobs(&jobs, &tx);
+                        last_emit = Instant::now();
+                    }
+                    if success {
+                        return Ok(());
                     }
                 }
+            }.await;
+            if let Err(error) = result {
+                mark_pull_error(&jobs, &tx, &job_id, error.to_string());
             }
-
-            {
-                let mut guard = jobs.lock().unwrap();
-                if let Some(cur) = guard.get_mut(&job_id) {
-                    if cur.status != "cancelled" && cur.status != "error" {
-                        cur.status = "completed".to_string();
-                        cur.status_text = "Pull completed".to_string();
-                        cur.percent = 100;
-                        cur.bytes_per_sec = 0;
-                        cur.finished_at = Some(Utc::now().to_rfc3339());
-                    }
-                }
-            }
-            emit_jobs(&jobs, &tx);
             cancels.lock().unwrap().remove(&job_id);
         });
 
@@ -1533,7 +1506,7 @@ fn directory_size_bytes(dir: &Path) -> u64 {
 pub struct OllamaRuntimeManager {
     runtimes_dir: PathBuf,
     cache_dir: PathBuf,
-    cancels: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
+    cancels: Arc<Mutex<HashMap<String, CancellationToken>>>,
     tx: broadcast::Sender<RuntimeDownloadProgress>,
 }
 
@@ -1740,8 +1713,8 @@ impl OllamaRuntimeManager {
     }
 
     pub fn cancel_download(&self, id: &str) {
-        if let Some(tx) = self.cancels.lock().unwrap().remove(id) {
-            let _ = tx.send(());
+        if let Some(cancel) = self.cancels.lock().unwrap().get(id) {
+            cancel.cancel();
         }
     }
 
@@ -1750,22 +1723,44 @@ impl OllamaRuntimeManager {
         client: &reqwest::Client,
         asset: RemoteOllamaReleaseAsset,
     ) -> Result<InstalledOllamaRuntime> {
+        let cancel = CancellationToken::new();
         {
-            if self.cancels.lock().unwrap().contains_key(&asset.id) {
+            let mut active = self.cancels.lock().unwrap();
+            if active.contains_key(&asset.id) {
                 return Err(anyhow!("Runtime \"{}\" is already downloading.", asset.id));
             }
+            active.insert(asset.id.clone(), cancel.clone());
         }
+        let result = self.install_runtime(client, &asset, &cancel).await;
+        if let Err(error) = &result {
+            let message = error.to_string();
+            let _ = self.tx.send(RuntimeDownloadProgress {
+                id: asset.id.clone(),
+                version: asset.version.clone(),
+                flavor_label: asset.flavor_label.clone(),
+                status: if cancel.is_cancelled() { "cancelled" } else { "error" }.into(),
+                status_text: message.clone(),
+                downloaded_bytes: 0,
+                total_bytes: asset.size_bytes,
+                percent: 0,
+                error: if cancel.is_cancelled() { None } else { Some(message) },
+            });
+        }
+        self.cancels.lock().unwrap().remove(&asset.id);
+        result
+    }
+
+    async fn install_runtime(
+        &self,
+        client: &reqwest::Client,
+        asset: &RemoteOllamaReleaseAsset,
+        cancel: &CancellationToken,
+    ) -> Result<InstalledOllamaRuntime> {
         fs::create_dir_all(&self.runtimes_dir)?;
         fs::create_dir_all(&self.cache_dir)?;
-
-        let archive_path = self.cache_dir.join(&asset.asset_name);
+        let archive = tempfile::NamedTempFile::new_in(&self.cache_dir)?;
+        let archive_path = archive.path();
         let target_dir = self.runtimes_dir.join(&asset.id);
-        let (cancel_tx, mut cancel_rx) = oneshot::channel();
-        self.cancels
-            .lock()
-            .unwrap()
-            .insert(asset.id.clone(), cancel_tx);
-
         let emit = |status: &str, text: String, dl: u64, total: u64, pct: u64, err: Option<String>| {
             let _ = self.tx.send(RuntimeDownloadProgress {
                 id: asset.id.clone(),
@@ -1789,29 +1784,9 @@ impl OllamaRuntimeManager {
             None,
         );
 
-        let resp_res = tokio::select! {
-            _ = &mut cancel_rx => {
-                self.cancels.lock().unwrap().remove(&asset.id);
-                emit("cancelled", "Download cancelled".to_string(), 0, asset.size_bytes, 0, None);
-                return Err(anyhow!("Runtime download cancelled"));
-            }
-            r = client.get(&asset.download_url).header("User-Agent", "Ollama-Studio/1.0").send() => r,
-        };
-
-        let resp = match resp_res {
-            Ok(r) if r.status().is_success() => r,
-            Ok(r) => {
-                let msg = format!("Download failed with HTTP {}", r.status());
-                self.cancels.lock().unwrap().remove(&asset.id);
-                emit("error", msg.clone(), 0, asset.size_bytes, 0, Some(msg.clone()));
-                return Err(anyhow!(msg));
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                self.cancels.lock().unwrap().remove(&asset.id);
-                emit("error", msg.clone(), 0, asset.size_bytes, 0, Some(msg.clone()));
-                return Err(anyhow!(msg));
-            }
+        let resp = tokio::select! {
+            _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
+            response = client.get(&asset.download_url).header("User-Agent", "Ollama-Studio/1.0").send() => response?.error_for_status()?,
         };
 
         let total_bytes = resp.content_length().unwrap_or(asset.size_bytes);
@@ -1822,13 +1797,7 @@ impl OllamaRuntimeManager {
 
         loop {
             let next = tokio::select! {
-                _ = &mut cancel_rx => {
-                    drop(file);
-                    let _ = fs::remove_file(&archive_path);
-                    self.cancels.lock().unwrap().remove(&asset.id);
-                    emit("cancelled", "Download cancelled".to_string(), downloaded, total_bytes, 0, None);
-                    return Err(anyhow!("Runtime download cancelled"));
-                }
+                _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
                 item = stream.next() => item,
             };
             let Some(chunk_res) = next else {
@@ -1866,10 +1835,10 @@ impl OllamaRuntimeManager {
             None,
         );
 
-        if target_dir.exists() {
-            fs::remove_dir_all(&target_dir)?;
-        }
-        fs::create_dir_all(&target_dir)?;
+        // Validate the complete replacement before touching an installed runtime.
+        let staging = tempfile::tempdir_in(&self.runtimes_dir)?;
+        let extracted = staging.path().join("extracted");
+        fs::create_dir(&extracted)?;
 
         let is_zst = asset.asset_name.to_ascii_lowercase().ends_with(".tar.zst");
         let mut tar_cmd = tokio::process::Command::new("tar");
@@ -1878,40 +1847,37 @@ impl OllamaRuntimeManager {
         } else {
             tar_cmd.arg("-xzf");
         }
-        tar_cmd.arg(&archive_path).arg("-C").arg(&target_dir);
-        let tar_out = tokio::time::timeout(Duration::from_secs(180), tar_cmd.output()).await??;
-        let _ = fs::remove_file(&archive_path);
-        self.cancels.lock().unwrap().remove(&asset.id);
+        tar_cmd.arg(archive_path).arg("-C").arg(&extracted).kill_on_drop(true);
+        let tar_out = tokio::select! {
+            _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
+            result = tokio::time::timeout(Duration::from_secs(180), tar_cmd.output()) => result??,
+        };
 
         if !tar_out.status.success() {
             let msg = format!(
                 "Failed to extract archive: {}",
                 String::from_utf8_lossy(&tar_out.stderr)
             );
-            emit("error", msg.clone(), downloaded, total_bytes, 0, Some(msg.clone()));
             return Err(anyhow!(msg));
         }
 
-        let bin1 = target_dir.join("bin").join("ollama");
-        let bin2 = target_dir.join("ollama");
-        let binary_path = if bin1.exists() {
-            bin1
-        } else if bin2.exists() {
-            bin2
+        let binary_name = if extracted.join("bin/ollama").is_file() {
+            "bin/ollama"
+        } else if extracted.join("ollama").is_file() {
+            "ollama"
         } else {
             let msg = "Extracted archive did not contain an `ollama` executable.".to_string();
-            emit("error", msg.clone(), downloaded, total_bytes, 0, Some(msg.clone()));
             return Err(anyhow!(msg));
         };
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&binary_path, fs::Permissions::from_mode(0o755));
+            fs::set_permissions(extracted.join(binary_name), fs::Permissions::from_mode(0o755))?;
         }
 
         let lib_candidate = target_dir.join("lib").join("ollama");
-        let lib_dir = if lib_candidate.exists() {
+        let lib_dir = if extracted.join("lib/ollama").is_dir() {
             Some(lib_candidate.to_string_lossy().to_string())
         } else {
             None
@@ -1923,17 +1889,30 @@ impl OllamaRuntimeManager {
             version: asset.version.clone(),
             flavor: asset.flavor.clone(),
             arch: asset.arch.clone(),
-            binary_path: binary_path.to_string_lossy().to_string(),
+            binary_path: target_dir.join(binary_name).to_string_lossy().to_string(),
             lib_dir,
-            size_bytes: Some(directory_size_bytes(&target_dir)),
+            size_bytes: Some(directory_size_bytes(&extracted)),
             installed_at: Some(Utc::now().to_rfc3339()),
             is_system: false,
         };
 
         fs::write(
-            target_dir.join("meta.json"),
+            extracted.join("meta.json"),
             serde_json::to_string_pretty(&installed)?,
         )?;
+
+        let backup = staging.path().join("previous");
+        if target_dir.exists() {
+            fs::rename(&target_dir, &backup)?;
+        }
+        if let Err(error) = fs::rename(&extracted, &target_dir) {
+            if backup.exists() {
+                // Keep the previous install available even if rollback itself fails.
+                let recovery = staging.keep().join("previous");
+                fs::rename(&recovery, &target_dir)?;
+            }
+            return Err(error.into());
+        }
 
         emit(
             "completed",
@@ -1965,6 +1944,110 @@ impl OllamaRuntimeManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pull_queue_requires_success_and_tracks_every_layer() {
+        use axum::{routing::post, Json, Router};
+        let app = Router::new().route("/api/pull", post(|Json(input): Json<Value>| async move {
+            match input["name"].as_str().unwrap() {
+                "missing" => r#"{"error":"manifest not found"}"#,
+                "incomplete" => r#"{"status":"pulling manifest"}"#,
+                _ => concat!(
+                    r#"{"status":"pulling","digest":"a","completed":10,"total":20}"#, "\n",
+                    r#"{"status":"pulling","digest":"a","completed":20,"total":20}"#, "\n",
+                    r#"{"status":"pulling","digest":"b","completed":5,"total":5}"#, "\n",
+                    r#"{"status":"success"}"#,
+                ),
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let queue = PullQueueManager::new();
+        let mut events = queue.subscribe();
+        for name in ["missing", "incomplete", "complete"] {
+            let input = StartPullInput {
+                model_ref: name.into(),
+                host_id: "local".into(),
+                host_url: host_url.clone(),
+                provider_id: "library".into(),
+            };
+            let job = queue.start_pull(reqwest::Client::new(), input, None);
+            let finished = tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    let jobs = events.recv().await.unwrap();
+                    if let Some(job) = jobs.into_iter().find(|j| j.id == job.id && j.finished_at.is_some()) {
+                        break job;
+                    }
+                }
+            }).await.unwrap();
+            match name {
+                "missing" => assert_eq!(finished.error.as_deref(), Some("manifest not found")),
+                "incomplete" => assert_eq!(finished.status, "error"),
+                _ => {
+                    assert_eq!(finished.status, "completed");
+                    assert_eq!((finished.completed_bytes, finished.total_bytes), (25, 25));
+                }
+            }
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn failed_runtime_replacement_preserves_install_and_allows_retry() {
+        use axum::{routing::get, Router};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_path_buf();
+        let manager = OllamaRuntimeManager::new(Some(root.clone()), Some(root.clone()));
+        let old_binary = root.join("runtimes/test-runtime/bin/ollama");
+        fs::create_dir_all(old_binary.parent().unwrap()).unwrap();
+        fs::write(&old_binary, b"old runtime").unwrap();
+
+        fs::write(root.join("ollama"), b"replacement runtime").unwrap();
+        let archive = std::process::Command::new("tar")
+            .current_dir(&root)
+            .args(["-czf", "-", "ollama"])
+            .output()
+            .unwrap();
+        assert!(archive.status.success());
+        let app = Router::new()
+            .route("/invalid", get(|| async { "broken archive" }))
+            .route("/valid", get(|| async move { archive.stdout }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut asset = RemoteOllamaReleaseAsset {
+            id: "test-runtime".into(),
+            version: "1".into(),
+            tag_name: "v1".into(),
+            release_name: "Test runtime".into(),
+            published_at: String::new(),
+            prerelease: false,
+            flavor: "standard".into(),
+            flavor_label: "Standard".into(),
+            arch: "amd64".into(),
+            asset_name: "runtime.tgz".into(),
+            download_url: format!("{url}/invalid"),
+            size_bytes: 0,
+        };
+        let client = reqwest::Client::new();
+        let mut events = manager.subscribe_progress();
+        let error = manager.download_and_install_runtime(&client, asset.clone()).await.unwrap_err();
+        assert!(error.to_string().contains("Failed to extract archive"));
+        assert_eq!(fs::read(&old_binary).unwrap(), b"old runtime");
+        let mut statuses = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            statuses.push(event.status);
+        }
+        assert_eq!(statuses.last().map(String::as_str), Some("error"));
+
+        asset.download_url = format!("{url}/valid");
+        let installed = manager.download_and_install_runtime(&client, asset).await.unwrap();
+        assert_eq!(fs::read(installed.binary_path).unwrap(), b"replacement runtime");
+        assert_eq!(fs::read_dir(root.join("runtime-downloads")).unwrap().count(), 0);
+        server.abort();
+    }
 
     #[test]
     fn builds_power_user_daemon_env() {

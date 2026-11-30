@@ -154,17 +154,6 @@ impl ActivityLogger {
     }
 
     pub fn start_system_ollama_tail(self: &Arc<Self>) -> ActivityStreamState {
-        {
-            let guard = self.inner.lock().unwrap();
-            if guard.tailing {
-                return ActivityStreamState {
-                    entries: guard.entries.clone(),
-                    tailing_system_ollama: true,
-                    system_tail_error: guard.system_tail_error.clone(),
-                };
-            }
-        }
-
         let args = vec![
             "-u".to_string(),
             "ollama".to_string(),
@@ -177,6 +166,14 @@ impl ActivityLogger {
         ];
         let spec = build_host_spawn_command("journalctl", &args, None, None);
 
+        let mut guard = self.inner.lock().unwrap();
+        if guard.tailing {
+            return ActivityStreamState {
+                entries: guard.entries.clone(),
+                tailing_system_ollama: true,
+                system_tail_error: guard.system_tail_error.clone(),
+            };
+        }
         let spawned = tokio::process::Command::new(&spec.command)
             .args(&spec.args)
             .stdout(std::process::Stdio::piped())
@@ -188,12 +185,11 @@ impl ActivityLogger {
             Ok(mut child) => {
                 let stdout = child.stdout.take();
                 let stderr = child.stderr.take();
-                {
-                    let mut guard = self.inner.lock().unwrap();
-                    guard.system_tail_error = None;
-                    guard.tailing = true;
-                    guard.journal_child = Some(child);
-                }
+                let child_id = child.id();
+                guard.system_tail_error = None;
+                guard.tailing = true;
+                guard.journal_child = Some(child);
+                drop(guard);
 
                 self.log(
                     "ollama",
@@ -225,6 +221,9 @@ impl ActivityLogger {
                         }
                         let snapshot = {
                             let mut guard = logger.inner.lock().unwrap();
+                            if guard.journal_child.as_ref().and_then(|c| c.id()) != child_id {
+                                return;
+                            }
                             guard.tailing = false;
                             guard.journal_child = None;
                             ActivityStreamState {
@@ -263,9 +262,9 @@ impl ActivityLogger {
                 }
             }
             Err(e) => {
-                let mut guard = self.inner.lock().unwrap();
                 guard.tailing = false;
                 guard.system_tail_error = Some(e.to_string());
+                drop(guard);
             }
         }
 

@@ -464,30 +464,19 @@ export async function pullOllamaModelStream(
 
   while (true) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    let newlineIndex = buffer.indexOf('\n');
-    while (newlineIndex !== -1) {
-      const line = buffer.slice(0, newlineIndex).trim();
-      buffer = buffer.slice(newlineIndex + 1);
-      if (line) {
-        const parsed = JSON.parse(line) as PullProgressChunk;
-        if (parsed.error) {
-          throw new Error(parsed.error);
-        }
-        options.onChunk(parsed);
+    buffer += decoder.decode(value, { stream: !done });
+    const lines = buffer.split('\n');
+    buffer = done ? '' : lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const chunk = JSON.parse(line) as PullProgressChunk;
+      if (chunk.error) throw new Error(chunk.error);
+      options.onChunk(chunk);
+      if (chunk.status === 'success') {
+        await reader.cancel();
+        return;
       }
-      newlineIndex = buffer.indexOf('\n');
     }
-  }
-
-  const trailing = buffer.trim();
-  if (trailing) {
-    const parsed = JSON.parse(trailing) as PullProgressChunk;
-    if (parsed.error) {
-      throw new Error(parsed.error);
-    }
-    options.onChunk(parsed);
+    if (done) throw new Error('Pull stream ended before Ollama reported success');
   }
 }

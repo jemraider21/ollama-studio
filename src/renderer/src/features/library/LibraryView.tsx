@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { OllamaPingResult } from '@shared/types/ipc';
 import type {
+  OllamaHostProfile,
   InstalledOllamaModel,
   LocalOllamaStatus,
   PullJob,
@@ -26,6 +27,7 @@ import { formatBytes, formatDateShort, formatSpeed } from '@renderer/lib/format'
 import { useAppStore } from '@renderer/store/useAppStore';
 
 interface LibraryViewProps {
+  activeHost?: OllamaHostProfile;
   pingResult?: OllamaPingResult;
   localStatus?: LocalOllamaStatus;
   installedModels: InstalledOllamaModel[];
@@ -48,6 +50,7 @@ const SOURCE_LABELS: Record<InstalledOllamaModel['source'], string> = {
 };
 
 export function LibraryView({
+  activeHost,
   pingResult,
   localStatus,
   installedModels,
@@ -72,6 +75,10 @@ export function LibraryView({
     activeHostId,
     setSelectedModel
   } = useAppStore();
+
+  const offline = pingResult?.connected === false;
+  const canStartLocal = localStatus?.binaryFound &&
+    /^http:\/\/(127\.0\.0\.1|localhost):11434\/?$/i.test(pingResult?.hostUrl ?? '');
 
   const [search, setSearch] = useState('');
   const [busyModel, setBusyModel] = useState<string | null>(null);
@@ -135,7 +142,7 @@ export function LibraryView({
                 <h2 className="text-xs font-semibold text-[var(--text-primary)]">
                   Ollama host is offline ({pingResult.hostUrl})
                 </h2>
-                {localStatus?.binaryFound ? (
+                {canStartLocal ? (
                   <p className="text-xs text-[var(--text-secondary)]">
                     Detected existing Ollama installation at{' '}
                     <code className="rounded bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[11px]">
@@ -161,17 +168,16 @@ export function LibraryView({
                   </p>
                 ) : (
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Start your local Ollama service or switch to a remote Ollama host in
-                    Settings.
+                    Model inventory is unavailable. Check the service at this address or switch hosts in Settings.
                   </p>
                 )}
-                {startMessage && (
+                {canStartLocal && startMessage && (
                   <p className="text-[11px] text-[var(--text-primary)]">{startMessage}</p>
                 )}
               </div>
             </div>
 
-            {localStatus?.binaryFound && (
+            {canStartLocal && (
               <button
                 type="button"
                 disabled={isStartingLocal}
@@ -191,7 +197,7 @@ export function LibraryView({
         <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1">
           {(
             [
-              { id: 'installed', label: `Installed (${installedModels.length})` },
+              { id: 'installed', label: offline ? 'Installed (—)' : `Installed (${installedModels.length})` },
               { id: 'pulls', label: `Pull Queue (${pullJobs.length})` }
             ] as const
           ).map((tab) => (
@@ -235,7 +241,7 @@ export function LibraryView({
       </div>
 
       {/* Sub-tab 1: Installed Models */}
-      {librarySubTab === 'installed' && (
+      {librarySubTab === 'installed' && !offline && (
         <div className="space-y-3">
           <div className="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5">
             <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
@@ -262,7 +268,7 @@ export function LibraryView({
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
@@ -389,10 +395,10 @@ export function LibraryView({
                                 setSelectedModel({
                                   id: model.name,
                                   providerId: `ollama-host:${activeHostId}`,
-                                  providerName: 'Local Ollama',
+                                  providerName: activeHost?.name ?? activeHostId,
                                   providerType: 'ollama-host',
                                   displayName: model.name,
-                                  isLocal: true,
+                                  isLocal: activeHost?.isLocal ?? (activeHostId === 'local-default'),
                                   capabilities: [],
                                   sizeBytes: model.size,
                                   hostId: activeHostId

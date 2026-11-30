@@ -338,6 +338,23 @@ pub fn parse_ollama_tags_html(model_name: &str, html: &str) -> Vec<ModelVariant>
     variants
 }
 
+fn hf_parameter_sizes(repo_name: &str) -> Vec<String> {
+    static PARAM_RE: OnceLock<Regex> = OnceLock::new();
+    let re = PARAM_RE.get_or_init(|| Regex::new(r"(?i)(?:^|[-_.])(\d+(?:\.\d+)?[bm])").unwrap());
+    let mut sizes = Vec::new();
+    for captures in re.captures_iter(repo_name) {
+        let size = captures.get(1).unwrap();
+        let suffix = &repo_name[size.end()..];
+        if suffix.is_empty() || suffix.starts_with(['-', '_', '.']) {
+            let label = size.as_str().to_ascii_uppercase();
+            if !sizes.contains(&label) {
+                sizes.push(label);
+            }
+        }
+    }
+    sizes
+}
+
 pub fn extract_gguf_quantization(filename: &str) -> Option<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -512,20 +529,13 @@ impl ProviderRegistry {
                     ));
                 }
                 let items: Vec<HfModelItem> = resp.json().await?;
-                let param_re = Regex::new(r"(?i)(?:^|[-_.])(\d+(?:\.\d+)?[bm])(?=$|[-_.])").unwrap();
                 Ok(items
                     .into_iter()
                     .map(|item| {
                         let caps =
                             infer_hf_capabilities(&item.id, item.tags.as_deref().unwrap_or(&[]));
                         let repo_name = item.id.rsplit('/').next().unwrap_or(&item.id);
-                        let mut sizes = Vec::new();
-                        for c in param_re.captures_iter(repo_name) {
-                            let s = c[1].to_ascii_uppercase();
-                            if !sizes.contains(&s) {
-                                sizes.push(s);
-                            }
-                        }
+                        let sizes = hf_parameter_sizes(repo_name);
                         let min_b = sizes
                             .iter()
                             .filter_map(|s| parse_parameter_size_to_billions(s))
@@ -1125,6 +1135,12 @@ impl ProviderRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_delimited_hf_parameter_sizes() {
+        assert_eq!(hf_parameter_sizes("7B-1.5B_350m.7b-GGUF"), ["7B", "1.5B", "350M"]);
+        assert!(hf_parameter_sizes("abc7b-4bytes-GGUF").is_empty());
+    }
 
     #[test]
     fn parses_gguf_quant_and_size_helpers() {

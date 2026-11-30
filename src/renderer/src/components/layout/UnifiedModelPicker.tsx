@@ -11,7 +11,7 @@ import {
   Search,
   Zap
 } from 'lucide-react';
-import type { RunningOllamaModel } from '@shared/types/ollama';
+import type { OllamaHostProfile, RunningOllamaModel } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes, formatContextLength } from '@renderer/lib/format';
@@ -20,7 +20,7 @@ import { useAppStore } from '@renderer/store/useAppStore';
 interface UnifiedModelPickerProps {
   models: InferenceModel[];
   runningModels: RunningOllamaModel[];
-  activeHostName: string;
+  activeHost?: OllamaHostProfile;
   isLoading: boolean;
   onRefresh: () => void;
   onLoadModel: (modelName: string) => Promise<void>;
@@ -30,7 +30,7 @@ interface UnifiedModelPickerProps {
 export function UnifiedModelPicker({
   models,
   runningModels,
-  activeHostName,
+  activeHost,
   isLoading,
   onRefresh,
   onLoadModel,
@@ -99,17 +99,17 @@ export function UnifiedModelPicker({
       return {
         id: item.name,
         providerId: activeProviderId,
-        providerName: activeHostName,
+        providerName: activeHost?.name ?? activeHostId,
         providerType: 'ollama-host',
         displayName: item.name,
-        isLocal: true,
+        isLocal: activeHost?.isLocal ?? (activeHostId === 'local-default'),
         capabilities: [],
         sizeBytes: item.size,
         contextLength: item.context_length,
         hostId: activeHostId
       };
     };
-  }, [activeHostId, activeHostName, activeProviderId, models]);
+  }, [activeHostId, activeHost, activeProviderId, models]);
 
   // Auto-select a loaded model first, or first available local model if nothing selected yet
   useEffect(() => {
@@ -175,11 +175,11 @@ export function UnifiedModelPicker({
   }, [filter, models]);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0 max-w-96">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex max-w-96 items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+        className="flex max-w-full items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
       >
         {selectedModel ? (
           <>
@@ -204,7 +204,7 @@ export function UnifiedModelPicker({
             </span>
           </>
         ) : (
-          <span className="text-[var(--text-secondary)]">
+          <span className="truncate text-[var(--text-secondary)]">
             {isLoading ? 'Loading models...' : 'Select a model'}
           </span>
         )}

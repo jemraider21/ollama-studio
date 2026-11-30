@@ -7,11 +7,13 @@ use crate::types::{
     ProviderConfig, SendChatMessageInput, SendChatMessageResponse,
 };
 use anyhow::{anyhow, Result};
-use futures_util::StreamExt;
+use futures_util::TryStreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
+use tokio_util::io::StreamReader;
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
@@ -606,72 +608,65 @@ async fn run_provider_stream(
         }
 
         let mut splitter = ThinkTagSplitter::new();
-        let mut stream = resp.bytes_stream();
-        let mut buf = String::new();
-
+        let mut lines = response_lines(resp);
         loop {
-            let next = tokio::select! {
+            let line = tokio::select! {
                 _ = &mut *cancel_rx => return Ok(true),
-                item = stream.next() => item,
+                line = lines.next_line() => line?,
             };
-            let Some(chunk_res) = next else {
-                break;
+            let Some(line) = line else {
+                return Err(anyhow!("Ollama chat stream ended before completion"));
             };
-            buf.push_str(&String::from_utf8_lossy(&chunk_res?));
-            while let Some(nl) = buf.find('\n') {
-                let line = buf[..nl].trim().to_string();
-                buf.drain(..=nl);
-                if line.is_empty() {
-                    continue;
-                }
-                let parsed: Value = serde_json::from_str(&line)?;
-                if let Some(err) = parsed.get("error").and_then(|v| v.as_str()) {
-                    return Err(anyhow!("{err}"));
-                }
-                if let Some(msg) = parsed.get("message") {
-                    if let Some(th) = msg.get("thinking").and_then(|v| v.as_str()) {
-                        if !th.is_empty() {
-                            emit_thinking(tx, stream_id, session_id, message_id, started, accum, th);
-                        }
-                    }
-                    if let Some(c) = msg.get("content").and_then(|v| v.as_str()) {
-                        let (cd, td) = splitter.push(c);
-                        if !td.is_empty() {
-                            emit_thinking(tx, stream_id, session_id, message_id, started, accum, &td);
-                        }
-                        if !cd.is_empty() {
-                            emit_delta(tx, stream_id, session_id, message_id, started, accum, &cd);
-                        }
+            if line.trim().is_empty() {
+                continue;
+            }
+            let parsed: Value = serde_json::from_str(&line)?;
+            if let Some(err) = parsed.get("error").and_then(|v| v.as_str()) {
+                return Err(anyhow!("{err}"));
+            }
+            if let Some(msg) = parsed.get("message") {
+                if let Some(th) = msg.get("thinking").and_then(|v| v.as_str()) {
+                    if !th.is_empty() {
+                        emit_thinking(tx, stream_id, session_id, message_id, started, accum, th);
                     }
                 }
-                if parsed.get("done").and_then(|v| v.as_bool()) == Some(true) {
-                    let (cd, td) = splitter.flush();
+                if let Some(c) = msg.get("content").and_then(|v| v.as_str()) {
+                    let (cd, td) = splitter.push(c);
                     if !td.is_empty() {
                         emit_thinking(tx, stream_id, session_id, message_id, started, accum, &td);
                     }
                     if !cd.is_empty() {
                         emit_delta(tx, stream_id, session_id, message_id, started, accum, &cd);
                     }
-                    accum.prompt_tokens = parsed.get("prompt_eval_count").and_then(|v| v.as_u64());
-                    accum.completion_tokens = parsed.get("eval_count").and_then(|v| v.as_u64());
-                    if let Some(ns) = parsed.get("load_duration").and_then(|v| v.as_u64()) {
-                        accum.load_duration_ms = Some(ns / 1_000_000);
-                    }
-                    if let Some(ns) = parsed.get("prompt_eval_duration").and_then(|v| v.as_u64()) {
-                        accum.prompt_eval_duration_ms = Some(ns / 1_000_000);
-                    }
-                    if let Some(ns) = parsed.get("eval_duration").and_then(|v| v.as_u64()) {
-                        accum.eval_duration_ms = Some(ns / 1_000_000);
-                        if ns > 0 {
-                            if let Some(ct) = accum.completion_tokens {
-                                accum.provider_tps = Some(ct as f64 / (ns as f64 / 1e9));
-                            }
+                }
+            }
+            if parsed.get("done").and_then(|v| v.as_bool()) == Some(true) {
+                let (cd, td) = splitter.flush();
+                if !td.is_empty() {
+                    emit_thinking(tx, stream_id, session_id, message_id, started, accum, &td);
+                }
+                if !cd.is_empty() {
+                    emit_delta(tx, stream_id, session_id, message_id, started, accum, &cd);
+                }
+                accum.prompt_tokens = parsed.get("prompt_eval_count").and_then(|v| v.as_u64());
+                accum.completion_tokens = parsed.get("eval_count").and_then(|v| v.as_u64());
+                if let Some(ns) = parsed.get("load_duration").and_then(|v| v.as_u64()) {
+                    accum.load_duration_ms = Some(ns / 1_000_000);
+                }
+                if let Some(ns) = parsed.get("prompt_eval_duration").and_then(|v| v.as_u64()) {
+                    accum.prompt_eval_duration_ms = Some(ns / 1_000_000);
+                }
+                if let Some(ns) = parsed.get("eval_duration").and_then(|v| v.as_u64()) {
+                    accum.eval_duration_ms = Some(ns / 1_000_000);
+                    if ns > 0 {
+                        if let Some(ct) = accum.completion_tokens {
+                            accum.provider_tps = Some(ct as f64 / (ns as f64 / 1e9));
                         }
                     }
                 }
+                return Ok(false);
             }
         }
-        return Ok(false);
     }
 
     // Cloud / OpenAI-compatible provider
@@ -741,47 +736,45 @@ async fn run_provider_stream(
                 let err_text = resp.text().await.unwrap_or_default();
                 return Err(anyhow!("Anthropic error (HTTP {status}): {err_text}"));
             }
-            stream_sse(resp, cancel_rx, |raw| {
-                if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
-                    match parsed.get("type").and_then(|v| v.as_str()) {
-                        Some("message_start") => {
-                            if let Some(it) = parsed
-                                .pointer("/message/usage/input_tokens")
-                                .and_then(|v| v.as_u64())
-                            {
-                                accum.prompt_tokens = Some(it);
-                            }
+            stream_sse(resp, cancel_rx, |parsed| {
+                match parsed.get("type").and_then(|v| v.as_str()) {
+                    Some("message_start") => {
+                        if let Some(it) = parsed
+                            .pointer("/message/usage/input_tokens")
+                            .and_then(|v| v.as_u64())
+                        {
+                            accum.prompt_tokens = Some(it);
                         }
-                        Some("content_block_delta") => {
-                            let dt = parsed.pointer("/delta/type").and_then(|v| v.as_str());
-                            if dt == Some("thinking_delta") {
-                                if let Some(th) =
-                                    parsed.pointer("/delta/thinking").and_then(|v| v.as_str())
-                                {
-                                    emit_thinking(
-                                        tx, stream_id, session_id, message_id, started, accum, th,
-                                    );
-                                }
-                            } else if dt == Some("text_delta") {
-                                if let Some(txt) =
-                                    parsed.pointer("/delta/text").and_then(|v| v.as_str())
-                                {
-                                    emit_delta(
-                                        tx, stream_id, session_id, message_id, started, accum, txt,
-                                    );
-                                }
-                            }
-                        }
-                        Some("message_delta") => {
-                            if let Some(ot) = parsed
-                                .pointer("/usage/output_tokens")
-                                .and_then(|v| v.as_u64())
-                            {
-                                accum.completion_tokens = Some(ot);
-                            }
-                        }
-                        _ => {}
                     }
+                    Some("content_block_delta") => {
+                        let dt = parsed.pointer("/delta/type").and_then(|v| v.as_str());
+                        if dt == Some("thinking_delta") {
+                            if let Some(th) =
+                                parsed.pointer("/delta/thinking").and_then(|v| v.as_str())
+                            {
+                                emit_thinking(
+                                    tx, stream_id, session_id, message_id, started, accum, th,
+                                );
+                            }
+                        } else if dt == Some("text_delta") {
+                            if let Some(txt) =
+                                parsed.pointer("/delta/text").and_then(|v| v.as_str())
+                            {
+                                emit_delta(
+                                    tx, stream_id, session_id, message_id, started, accum, txt,
+                                );
+                            }
+                        }
+                    }
+                    Some("message_delta") => {
+                        if let Some(ot) = parsed
+                            .pointer("/usage/output_tokens")
+                            .and_then(|v| v.as_u64())
+                        {
+                            accum.completion_tokens = Some(ot);
+                        }
+                    }
+                    _ => {}
                 }
             })
             .await
@@ -846,38 +839,36 @@ async fn run_provider_stream(
                 let err_text = resp.text().await.unwrap_or_default();
                 return Err(anyhow!("Gemini error (HTTP {status}): {err_text}"));
             }
-            stream_sse(resp, cancel_rx, |raw| {
-                if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
-                    if let Some(parts) = parsed
-                        .pointer("/candidates/0/content/parts")
-                        .and_then(|v| v.as_array())
-                    {
-                        for p in parts {
-                            if let Some(txt) = p.get("text").and_then(|v| v.as_str()) {
-                                if p.get("thought").and_then(|v| v.as_bool()) == Some(true) {
-                                    emit_thinking(
-                                        tx, stream_id, session_id, message_id, started, accum, txt,
-                                    );
-                                } else {
-                                    emit_delta(
-                                        tx, stream_id, session_id, message_id, started, accum, txt,
-                                    );
-                                }
+            stream_sse(resp, cancel_rx, |parsed| {
+                if let Some(parts) = parsed
+                    .pointer("/candidates/0/content/parts")
+                    .and_then(|v| v.as_array())
+                {
+                    for p in parts {
+                        if let Some(txt) = p.get("text").and_then(|v| v.as_str()) {
+                            if p.get("thought").and_then(|v| v.as_bool()) == Some(true) {
+                                emit_thinking(
+                                    tx, stream_id, session_id, message_id, started, accum, txt,
+                                );
+                            } else {
+                                emit_delta(
+                                    tx, stream_id, session_id, message_id, started, accum, txt,
+                                );
                             }
                         }
                     }
-                    if let Some(pt) = parsed
-                        .pointer("/usageMetadata/promptTokenCount")
-                        .and_then(|v| v.as_u64())
-                    {
-                        accum.prompt_tokens = Some(pt);
-                    }
-                    if let Some(ct) = parsed
-                        .pointer("/usageMetadata/candidatesTokenCount")
-                        .and_then(|v| v.as_u64())
-                    {
-                        accum.completion_tokens = Some(ct);
-                    }
+                }
+                if let Some(pt) = parsed
+                    .pointer("/usageMetadata/promptTokenCount")
+                    .and_then(|v| v.as_u64())
+                {
+                    accum.prompt_tokens = Some(pt);
+                }
+                if let Some(ct) = parsed
+                    .pointer("/usageMetadata/candidatesTokenCount")
+                    .and_then(|v| v.as_u64())
+                {
+                    accum.completion_tokens = Some(ct);
                 }
             })
             .await
@@ -950,46 +941,44 @@ async fn run_provider_stream(
                 ));
             }
             let mut splitter = ThinkTagSplitter::new();
-            let aborted = stream_sse(resp, cancel_rx, |raw| {
-                if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
-                    if let Some(delta) = parsed.pointer("/choices/0/delta") {
-                        let reasoning = delta
-                            .get("reasoning_content")
-                            .or_else(|| delta.get("reasoning"))
-                            .and_then(|v| v.as_str());
-                        if let Some(r) = reasoning {
-                            if !r.is_empty() {
-                                emit_thinking(
-                                    tx, stream_id, session_id, message_id, started, accum, r,
-                                );
-                            }
-                        }
-                        if let Some(c) = delta.get("content").and_then(|v| v.as_str()) {
-                            let (cd, td) = splitter.push(c);
-                            if !td.is_empty() {
-                                emit_thinking(
-                                    tx, stream_id, session_id, message_id, started, accum, &td,
-                                );
-                            }
-                            if !cd.is_empty() {
-                                emit_delta(
-                                    tx, stream_id, session_id, message_id, started, accum, &cd,
-                                );
-                            }
+            let aborted = stream_sse(resp, cancel_rx, |parsed| {
+                if let Some(delta) = parsed.pointer("/choices/0/delta") {
+                    let reasoning = delta
+                        .get("reasoning_content")
+                        .or_else(|| delta.get("reasoning"))
+                        .and_then(|v| v.as_str());
+                    if let Some(r) = reasoning {
+                        if !r.is_empty() {
+                            emit_thinking(
+                                tx, stream_id, session_id, message_id, started, accum, r,
+                            );
                         }
                     }
-                    if let Some(pt) = parsed
-                        .pointer("/usage/prompt_tokens")
-                        .and_then(|v| v.as_u64())
-                    {
-                        accum.prompt_tokens = Some(pt);
+                    if let Some(c) = delta.get("content").and_then(|v| v.as_str()) {
+                        let (cd, td) = splitter.push(c);
+                        if !td.is_empty() {
+                            emit_thinking(
+                                tx, stream_id, session_id, message_id, started, accum, &td,
+                            );
+                        }
+                        if !cd.is_empty() {
+                            emit_delta(
+                                tx, stream_id, session_id, message_id, started, accum, &cd,
+                            );
+                        }
                     }
-                    if let Some(ct) = parsed
-                        .pointer("/usage/completion_tokens")
-                        .and_then(|v| v.as_u64())
-                    {
-                        accum.completion_tokens = Some(ct);
-                    }
+                }
+                if let Some(pt) = parsed
+                    .pointer("/usage/prompt_tokens")
+                    .and_then(|v| v.as_u64())
+                {
+                    accum.prompt_tokens = Some(pt);
+                }
+                if let Some(ct) = parsed
+                    .pointer("/usage/completion_tokens")
+                    .and_then(|v| v.as_u64())
+                {
+                    accum.completion_tokens = Some(ct);
                 }
             })
             .await?;
@@ -1007,33 +996,40 @@ async fn run_provider_stream(
     }
 }
 
+fn response_lines(resp: reqwest::Response) -> tokio::io::Lines<impl AsyncBufRead> {
+    let stream = resp.bytes_stream().map_err(std::io::Error::other);
+    BufReader::new(StreamReader::new(stream)).lines()
+}
+
 async fn stream_sse<F>(
     resp: reqwest::Response,
     cancel_rx: &mut oneshot::Receiver<()>,
     mut on_data: F,
 ) -> Result<bool>
 where
-    F: FnMut(&str),
+    F: FnMut(&Value),
 {
-    let mut stream = resp.bytes_stream();
-    let mut buf = String::new();
+    let mut lines = response_lines(resp);
     loop {
-        let next = tokio::select! {
+        let line = tokio::select! {
             _ = &mut *cancel_rx => return Ok(true),
-            item = stream.next() => item,
+            line = lines.next_line() => line?,
         };
-        let Some(chunk_res) = next else {
-            break;
-        };
-        buf.push_str(&String::from_utf8_lossy(&chunk_res?));
-        while let Some(nl) = buf.find('\n') {
-            let line = buf[..nl].trim().to_string();
-            buf.drain(..=nl);
-            if let Some(rest) = line.strip_prefix("data:") {
-                let data = rest.trim();
-                if !data.is_empty() && data != "[DONE]" {
-                    on_data(data);
+        let Some(line) = line else { break };
+        if let Some(rest) = line.trim().strip_prefix("data:") {
+            let data = rest.trim();
+            if data == "[DONE]" {
+                break;
+            }
+            if !data.is_empty() {
+                let frame: Value = serde_json::from_str(data)?;
+                if let Some(error) = frame.get("error").filter(|e| !e.is_null()) {
+                    if let Some(message) = error.get("message").and_then(Value::as_str).or(error.as_str()) {
+                        return Err(anyhow!("{message}"));
+                    }
+                    return Err(anyhow!("{error}"));
                 }
+                on_data(&frame);
             }
         }
     }
@@ -1095,6 +1091,40 @@ fn emit_thinking(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chunked_response(chunks: Vec<Vec<u8>>) -> reqwest::Response {
+        let stream = futures_util::stream::iter(chunks.into_iter().map(Ok::<_, std::io::Error>));
+        http::Response::new(reqwest::Body::wrap_stream(stream)).into()
+    }
+
+    #[tokio::test]
+    async fn sse_preserves_split_unicode_and_stops_at_done() {
+        let wire = ": heartbeat\r\ndata: {\"text\":\"café 😀\"}\r\n\r\ndata: [DONE]\n\ndata: invalid\n";
+        // One byte per chunk splits every multibyte character and line delimiter.
+        let response = chunked_response(wire.bytes().map(|byte| vec![byte]).collect());
+        let (_cancel, mut rx) = oneshot::channel();
+        let mut frames = Vec::new();
+        let cancelled = stream_sse(response, &mut rx, |frame| frames.push(frame.clone()))
+            .await
+            .unwrap();
+        assert!(!cancelled);
+        assert_eq!(frames, vec![json!({"text": "café 😀"})]);
+    }
+
+    #[tokio::test]
+    async fn sse_propagates_provider_error_after_partial_reply() {
+        let response = chunked_response(vec![
+            b"data: {\"text\":\"partial\"}\n\n".to_vec(),
+            br#"data: {"error":{"message":"quota reached"}}"#.to_vec(),
+        ]);
+        let (_cancel, mut rx) = oneshot::channel();
+        let mut frames = Vec::new();
+        let error = stream_sse(response, &mut rx, |frame| frames.push(frame.clone()))
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "quota reached");
+        assert_eq!(frames, vec![json!({"text": "partial"})]);
+    }
 
     #[test]
     fn splits_chunked_think_tags_cleanly() {

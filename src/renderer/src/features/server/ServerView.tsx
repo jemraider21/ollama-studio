@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { OllamaPingResult } from '@shared/types/ipc';
 import type {
+  OllamaHostProfile,
   InstalledOllamaModel,
   LocalOllamaStatus,
   RunningOllamaModel
@@ -44,6 +45,7 @@ import { useAppStore } from '@renderer/store/useAppStore';
 import { ModelActivityConsole } from './ModelActivityConsole';
 
 interface ServerViewProps {
+  activeHost?: OllamaHostProfile;
   pingResult?: OllamaPingResult;
   localStatus?: LocalOllamaStatus;
   installedModels: InstalledOllamaModel[];
@@ -79,6 +81,7 @@ function formatTimeOnly(iso: string): string {
 }
 
 export function ServerView({
+  activeHost,
   pingResult,
   localStatus,
   installedModels,
@@ -97,6 +100,7 @@ export function ServerView({
   onStartManagedOllama,
   onStopManagedOllama
 }: ServerViewProps) {
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
   const serverSubTab = useAppStore((s) => s.serverSubTab);
   const setServerSubTab = useAppStore((s) => s.setServerSubTab);
   const selectedTrafficId = useAppStore((s) => s.selectedTrafficId);
@@ -399,8 +403,24 @@ export function ServerView({
                       No models are currently loaded in VRAM/RAM
                     </p>
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                      Expand <strong>Load &amp; Tune Models</strong> below to load a model
-                      with defaults or tune its context length.
+                      {installedModels.length > 0 ? (
+                        <>
+                          Expand <strong>Load &amp; Tune Models</strong> below to load a model
+                          with defaults or tune its context length.
+                        </>
+                      ) : (
+                        <>
+                          Pull a model from{' '}
+                          <button
+                            type="button"
+                            className="text-[var(--accent)] underline"
+                            onClick={() => setActiveTab('discover')}
+                          >
+                            Discover
+                          </button>{' '}
+                          to load it here.
+                        </>
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -475,10 +495,10 @@ export function ServerView({
                                   setSelectedModel({
                                     id: item.name,
                                     providerId: `ollama-host:${activeHostId}`,
-                                    providerName: 'Local Ollama',
+                                    providerName: activeHost?.name ?? activeHostId,
                                     providerType: 'ollama-host',
                                     displayName: item.name,
-                                    isLocal: true,
+                                    isLocal: activeHost?.isLocal ?? (activeHostId === 'local-default'),
                                     capabilities: [],
                                     sizeBytes: item.size,
                                     contextLength: item.context_length,
@@ -560,10 +580,10 @@ export function ServerView({
                                     setSelectedModel({
                                       id: newModelName,
                                       providerId: `ollama-host:${activeHostId}`,
-                                      providerName: 'Local Ollama',
+                                      providerName: activeHost?.name ?? activeHostId,
                                       providerType: 'ollama-host',
                                       displayName: newModelName,
-                                      isLocal: true,
+                                      isLocal: activeHost?.isLocal ?? (activeHostId === 'local-default'),
                                       capabilities: [],
                                       hostId: activeHostId
                                     });
@@ -702,10 +722,10 @@ export function ServerView({
                         setSelectedModel({
                           id: newModelName,
                           providerId: `ollama-host:${activeHostId}`,
-                          providerName: 'Local Ollama',
+                          providerName: activeHost?.name ?? activeHostId,
                           providerType: 'ollama-host',
                           displayName: newModelName,
-                          isLocal: true,
+                          isLocal: activeHost?.isLocal ?? (activeHostId === 'local-default'),
                           capabilities: [],
                           hostId: activeHostId
                         });

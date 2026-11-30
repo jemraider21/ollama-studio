@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Briefcase,
   Check,
@@ -51,6 +51,10 @@ import { clearPtyBuffer } from './ptyBuffer';
 import { SplitPaneRenderer } from './SplitPaneRenderer';
 
 interface HarnessWorkspaceViewProps {
+  paneTreesByProject: Record<string, PaneNode>;
+  setPaneTreesByProject: Dispatch<SetStateAction<Record<string, PaneNode>>>;
+  focusedPaneId: string | null;
+  setFocusedPaneId: (id: string | null) => void;
   project: ProjectWorkspace | null;
   gitStatus?: ProjectGitStatus;
   harnesses: HarnessDefinition[];
@@ -66,6 +70,10 @@ interface HarnessWorkspaceViewProps {
 }
 
 export function HarnessWorkspaceView({
+  paneTreesByProject,
+  setPaneTreesByProject,
+  focusedPaneId,
+  setFocusedPaneId,
   project,
   gitStatus,
   harnesses,
@@ -86,11 +94,6 @@ export function HarnessWorkspaceView({
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
 
-  // Recursive tiling pane tree state (persisted per project while app runs)
-  const [paneTreesByProject, setPaneTreesByProject] = useState<
-    Record<string, PaneNode>
-  >({});
-  const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
   const [draggingPayload, setDraggingPayload] = useState<{
     sessionId: string;
     sourcePaneId?: string | null;
