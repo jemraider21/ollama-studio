@@ -1,6 +1,6 @@
 # Ollama Studio regression testing
 
-Use this runbook for the implemented features in [roadmap phases 0–8](ROADMAP.md). Phase numbers identify when a feature was introduced. Run the phase 0–5 workflows in the native application as part of phase 6 parity testing. The current Flatpak manifest packages the Electron baseline. Phases 9 onward enter this checklist as their features ship.
+Use this runbook for the implemented features in [roadmap phases 0–9](ROADMAP.md). Phase numbers identify when a feature was introduced. Run the phase 0–5 workflows in the native application as part of phase 6 parity testing. The current Flatpak manifest packages the Electron baseline. Phases 10 onward enter this checklist as their features ship.
 
 ## Set up the run
 
@@ -204,6 +204,24 @@ cargo test --workspace explicit_capabilities_override_family_and_baked_context_m
 cargo test --workspace caches_show_only_for_tags_with_a_digest
 cargo test --workspace builds_opencode_and_hermes_specs_properly
 pnpm test src/renderer/src/features/library/modelClassification.test.ts
+```
+
+## Phase 9 — Linux desktop UX, live hardware telemetry and automation
+
+| ID | Action | Expected observation |
+|---|---|---|
+| 9.1 | Press `Ctrl+K` (or click **Commands** in the top header). Filter by a model name, workspace tab, recent chat, project, and theme; navigate with `↑`/`↓` and press `Enter`, then test `Esc`. Trigger **Unload All Loaded Models** and **Start/Stop Inspecting HTTP Proxy** from the palette. | Palette opens instantly, filters across all categories, executes the selected command, closes cleanly, and leaves focus/inputs usable. |
+| 9.2 | Verify the System Tray icon appears on your Linux desktop panel (GNOME AppIndicator / KDE StatusNotifier). Enable **Settings → General → Minimize to Tray on Window Close**, click the main window close button, then use Tray → **Open Ollama Studio**, **Unload All Loaded Models**, **Start / Stop Managed Ollama**, and **Quit Ollama Studio**. | Closing the window hides Studio to the tray while keeping background services alive. Tray actions reopen the window, unload models, toggle the managed daemon, and cleanly terminate on **Quit**. On desktop sessions without a StatusNotifier host, Studio logs a warning and continues running normally. |
+| 9.3 | Open the **Quick-Chat Overlay** via the header bolt button, `Alt+Space`, `Ctrl+K → Open Quick-Chat Overlay`, or Tray → **Quick Chat Overlay**. Verify it pre-selects a loaded model, send a short prompt, copy the reply, and click **Open in Chat** (in-app) or inspect the saved session in **Chat Playground**. | Quick-Chat streams tokens live, saves the conversation to SQLite history, and hides cleanly when closed or dismissed with `Esc`. |
+| 9.4 | Open **Server & Proxy → Loaded Models & Tuning** and inspect the **Live GPU Telemetry & Smart VRAM Guard** panel and the bottom status bar while loading a model and generating a response. Click **Sample** and **Unload All**. Test on both a GPU host and a CPU-only host if available. | Sparklines update live for GPU utilization, VRAM, temperature, and power draw; the status bar shows compact GPU telemetry; and CPU-only hosts degrade gracefully to System RAM telemetry without errors. |
+| 9.5 | In **Settings → General**, enable **Game-Mode Auto-Unload** and **Desktop Idle Auto-Unload** (with a short threshold on a test profile). Confirm settings persist across restart, and run the Rust auto-unload policy and parser unit tests below. On a Linux desktop with `gamemoded`, start a `gamemoderun` session while a model is loaded. | Policy triggers eject loaded Ollama models, log an entry in **Activity** and **Last Auto-Unload**, and honor the cooldown window without repeated unload spam. |
+| 9.6 | Configure a custom theme, a non-default host with an `Authorization` header, a custom MCP server with a keyring secret, a custom skill, and a custom harness. Click **Settings → General → Copy JSON / Download .json**, inspect the exported JSON, then import it into a fresh isolated profile (`STUDIO_QA_DIR`). | Exported JSON contains zero API keys, keyring tokens, or `Authorization` headers. Importing into a clean profile restores themes, settings, hosts, MCP servers, skills, custom harnesses, daemon config, and proxy config, displaying an accurate restore summary. Invalid JSON reports a clear error without corrupting existing config. |
+
+For deterministic unit coverage of Phase 9 NVIDIA CSV telemetry parsing, Game-Mode / process detection, idle & Game-Mode auto-unload policy evaluation, and secret-free profile export/import round-trip, run:
+
+```bash
+cargo test --workspace telemetry::tests
+cargo test --workspace profile::tests
 ```
 
 ## Finish the run

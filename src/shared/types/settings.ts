@@ -87,6 +87,29 @@ export interface OllamaEngineSettings {
   customEnvVars: Record<string, string>;
 }
 
+export interface DesktopAutomationSettings {
+  enableTrayIcon: boolean;
+  minimizeToTrayOnClose: boolean;
+  quickChatHotkey: string;
+  telemetryEnabled: boolean;
+  telemetryPollIntervalSec: number;
+  idleAutoUnloadEnabled: boolean;
+  idleAutoUnloadMinutes: number;
+  gameModeAutoUnloadEnabled: boolean;
+}
+
+export interface ProfileImportSummary {
+  schemaVersion: number;
+  settingsRestored: boolean;
+  hostsImported: number;
+  mcpServersImported: number;
+  skillsImported: number;
+  customHarnessesImported: number;
+  daemonRestored: boolean;
+  proxyRestored: boolean;
+  warnings: string[];
+}
+
 export interface AppSettings {
   appearance: AppearanceSettings;
   general: GeneralSettings;
@@ -94,6 +117,7 @@ export interface AppSettings {
   modelDefaults: ModelDefaultsSettings;
   developer: DeveloperSettings;
   ollama: OllamaEngineSettings;
+  desktop: DesktopAutomationSettings;
 }
 
 export interface InstalledOllamaRuntime {
@@ -593,5 +617,15 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     gpuBackendOverride: 'auto',
     enableDebugLogs: false,
     customEnvVars: {}
+  },
+  desktop: {
+    enableTrayIcon: true,
+    minimizeToTrayOnClose: false,
+    quickChatHotkey: 'Alt+Space',
+    telemetryEnabled: true,
+    telemetryPollIntervalSec: 3,
+    idleAutoUnloadEnabled: false,
+    idleAutoUnloadMinutes: 15,
+    gameModeAutoUnloadEnabled: false
   }
 };

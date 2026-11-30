@@ -147,3 +147,38 @@ export interface PullJob {
   finishedAt?: string;
   error?: string;
 }
+
+export interface GpuTelemetrySample {
+  gpuIndex: number;
+  name: string;
+  vendor: 'nvidia' | 'amd' | 'intel' | 'unknown';
+  utilizationPercent?: number;
+  vramUsedBytes: number;
+  vramTotalBytes: number;
+  temperatureC?: number;
+  powerDrawWatts?: number;
+  powerLimitWatts?: number;
+}
+
+export interface AutoUnloadEvent {
+  timestamp: string;
+  trigger: 'game-mode' | 'idle' | 'manual';
+  reason: string;
+  unloadedModels: string[];
+}
+
+export interface TelemetrySnapshot {
+  timestamp: string;
+  gpus: GpuTelemetrySample[];
+  ramUsedBytes: number;
+  ramTotalBytes: number;
+  gamemodeActive: boolean;
+  gamemodeSource?: string;
+  desktopIdleSeconds?: number;
+}
+
+export interface TelemetryState {
+  history: TelemetrySnapshot[];
+  latest?: TelemetrySnapshot;
+  autoUnloadEvents: AutoUnloadEvent[];
+}

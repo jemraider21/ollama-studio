@@ -70,15 +70,15 @@
 - [x] **Capability Badges & Multi-Facet Filters:** Automatically inspect `/api/show` capabilities and metadata to display inline tags (`Vision`, `Tools`, `Thinking`, `Reasoning`, `Embedding`, `Code`, `Completion`, `Tuned Variant`) with multi-select capability filter pills (`Vision`, `Tools`, `Thinking`, `Embedding`, `Loaded Only`, `Fits in VRAM`, `Tuned Variants`)
 - [x] **Full `ollama launch` Harness Coverage:** Add built-in adapters with dedicated ephemeral launch environment variables, CLI flags, health checks, and install hints for all remaining `ollama launch` integrations — **Codex CLI (`codex`)**, **OpenClaw (`openclaw`)**, **DeepSeek Harness (`dsh`)**, **Factory Droid (`droid`)**, **Pi / Oh My Pi (`pi` / `omp`)**, **Cline CLI (`cline`)**, and **Goose (`goose`)** — plus an optional direct `ollama launch <tool> --model <tag>` passthrough mode
 
-### Phase 9 — Linux Desktop UX, Live Hardware Telemetry & Automation *(Next Up)*
-- [ ] **Command Palette (`Ctrl+K`):** Instant keyboard launcher to load/unload models, switch tabs/projects/chats, toggle proxy/daemon, or apply themes
-- [ ] **System Tray & Minimize-to-Tray:** Background tray icon keeping Ollama Studio, proxy, and managed daemon accessible with quick actions (loaded models list, Unload All, Start/Stop Daemon, Open Studio, Quit)
-- [ ] **Global Quick-Chat Overlay:** Spotlight/Raycast-style floating mini-chat summoned from anywhere on the Linux desktop via a configurable global hotkey using your loaded model
-- [ ] **Live GPU Telemetry & VRAM Graphs:** Real-time sparklines for GPU utilization, VRAM consumption, temperature, and power draw (`nvidia-smi` / `rocm-smi` / `/sys/class/drm`) in **Server & Proxy** and the status bar
-- [ ] **Smart GPU Idle & Game-Mode Auto-Unload:** Automatically eject loaded models after desktop idle or when launching fullscreen games / Linux `gamemode` so VRAM is freed immediately
-- [ ] **Settings Profile Export / Import:** Portable JSON backup & restore of themes, model defaults, MCP/skill definitions, custom harnesses, hosts, and daemon tuning (excluding encrypted secrets)
+### Phase 9 — Linux Desktop UX, Live Hardware Telemetry & Automation
+- [x] **Command Palette (`Ctrl+K`):** Instant keyboard launcher to load/unload models, switch tabs/projects/chats, toggle proxy/daemon, or apply themes
+- [x] **System Tray & Minimize-to-Tray:** Background tray icon keeping Ollama Studio, proxy, and managed daemon accessible with quick actions (loaded models list, Unload All, Start/Stop Daemon, Open Studio, Quit)
+- [x] **Global Quick-Chat Overlay:** Spotlight/Raycast-style floating mini-chat summoned from anywhere on the Linux desktop via a configurable global hotkey using your loaded model
+- [x] **Live GPU Telemetry & VRAM Graphs:** Real-time sparklines for GPU utilization, VRAM consumption, temperature, and power draw (`nvidia-smi` / `rocm-smi` / `/sys/class/drm`) in **Server & Proxy** and the status bar
+- [x] **Smart GPU Idle & Game-Mode Auto-Unload:** Automatically eject loaded models after desktop idle or when launching fullscreen games / Linux `gamemode` so VRAM is freed immediately
+- [x] **Settings Profile Export / Import:** Portable JSON backup & restore of themes, model defaults, MCP/skill definitions, custom harnesses, hosts, and daemon tuning (excluding encrypted secrets)
 
-### Phase 10 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet
+### Phase 10 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet *(Next Up)*
 - [ ] **Visual Modelfile Editor & Builder:** Inspect and edit any installed model's Modelfile (`SYSTEM`, `TEMPLATE`, `PARAMETER`, `ADAPTER` LoRAs) with live `/api/create` build progress
 - [ ] **Local GGUF / Safetensors Importer:** Drag-and-drop local `.gguf` files directly into Ollama without manual CLI Modelfile authoring
 - [ ] **Model Update Checker, Registry Push & Ollama Cloud:** Detect upstream updates for installed models ("Update Available" badge), push custom Modelfile builds via `POST /api/push`, and first-class handling of `:cloud` tags

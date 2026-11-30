@@ -15,6 +15,7 @@ export interface AppSettingsPatch {
   modelDefaults?: Partial<AppSettings['modelDefaults']>;
   developer?: Partial<AppSettings['developer']>;
   ollama?: Partial<AppSettings['ollama']>;
+  desktop?: Partial<AppSettings['desktop']>;
 }
 
 function cloneDefaultSettings(): AppSettings {
@@ -30,7 +31,8 @@ function cloneDefaultSettings(): AppSettings {
     ollama: {
       ...DEFAULT_APP_SETTINGS.ollama,
       customEnvVars: {}
-    }
+    },
+    desktop: { ...DEFAULT_APP_SETTINGS.desktop }
   };
 }
 
@@ -87,6 +89,10 @@ export class SettingsStore {
             parsed.ollama?.customEnvVars && typeof parsed.ollama.customEnvVars === 'object'
               ? { ...parsed.ollama.customEnvVars }
               : {}
+        },
+        desktop: {
+          ...defaults.desktop,
+          ...(parsed.desktop ?? {})
         }
       };
     } catch {
@@ -120,6 +126,10 @@ export class SettingsStore {
       ollama: {
         ...current.ollama,
         ...(patch.ollama ?? {})
+      },
+      desktop: {
+        ...current.desktop,
+        ...(patch.desktop ?? {})
       }
     };
     this.persist(next);

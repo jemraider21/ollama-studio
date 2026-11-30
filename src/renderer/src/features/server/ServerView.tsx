@@ -42,6 +42,7 @@ import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { GpuTelemetryPanel } from './GpuTelemetryPanel';
 import { ModelActivityConsole } from './ModelActivityConsole';
 
 interface ServerViewProps {
@@ -110,6 +111,8 @@ export function ServerView({
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const activityState = useAppStore((s) => s.activityState);
+  const telemetryState = useAppStore((s) => s.telemetryState);
+  const setTelemetryState = useAppStore((s) => s.setTelemetryState);
   const appSettings = useAppStore((s) => s.appSettings);
 
   // Collapsible section toggles + per-model pill shrink/expand state
@@ -342,6 +345,21 @@ export function ServerView({
       {/* Sub-tab 0: Dedicated Loaded Models & Model Tuning Hub */}
       {serverSubTab === 'loaded' && (
         <div className="space-y-4">
+          {/* Live GPU Telemetry & VRAM Sparklines */}
+          <GpuTelemetryPanel
+            telemetry={telemetryState}
+            runningCount={runningModels.length}
+            onSampleNow={async () => {
+              await window.ollamaStudio.sampleTelemetryNow();
+              const next = await window.ollamaStudio.getTelemetryState();
+              setTelemetryState(next);
+            }}
+            onUnloadAll={async () => {
+              await window.ollamaStudio.unloadAllModels(activeHostUrl);
+              onRefreshModels();
+            }}
+          />
+
           {/* Collapsible Section 1: Loaded Models in Memory */}
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">

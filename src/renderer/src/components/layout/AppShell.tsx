@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import {
+  Activity,
   Bot,
   Compass,
   Download,
@@ -9,7 +10,9 @@ import {
   PanelRight,
   Radio,
   RefreshCw,
-  Settings
+  Search,
+  Settings,
+  Zap
 } from 'lucide-react';
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
 import type { HardwareInfo, OllamaHostProfile, PullJob, RunningOllamaModel } from '@shared/types/ollama';
@@ -48,6 +51,8 @@ interface AppShellProps {
   onRefreshModels: () => void;
   onLoadModel: (modelName: string) => Promise<void>;
   onUnloadModel: (modelName: string) => Promise<void>;
+  onOpenCommandPalette: () => void;
+  onOpenQuickChat: () => void;
   leftSidebarContent: React.ReactNode;
   mainContent: React.ReactNode;
   rightSidebarContent: React.ReactNode;
@@ -67,6 +72,8 @@ export function AppShell({
   onRefreshModels,
   onLoadModel,
   onUnloadModel,
+  onOpenCommandPalette,
+  onOpenQuickChat,
   leftSidebarContent,
   mainContent,
   rightSidebarContent
@@ -92,7 +99,9 @@ export function AppShell({
   const ptySessions = useAppStore((s) => s.ptySessions);
   const proxyStatus = useAppStore((s) => s.proxyStatus);
   const trafficLogs = useAppStore((s) => s.trafficLogs);
+  const telemetryState = useAppStore((s) => s.telemetryState);
   const appearance = useAppStore((s) => s.appSettings.appearance);
+  const primaryGpu = telemetryState.latest?.gpus[0];
   const anyAgentNeedsAttention = ptySessions.some(
     (s) => s.status === 'running' && s.activityStatus === 'needs-attention'
   );
@@ -250,6 +259,26 @@ export function AppShell({
             </div>
 
             <div className="flex min-w-0 max-w-[calc(100%-2.5rem)] items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenCommandPalette}
+                title="Command Palette (Ctrl+K)"
+                className="hidden items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] md:inline-flex"
+              >
+                <Search className="h-3 w-3" />
+                <span>Commands</span>
+                <kbd className="rounded bg-[var(--bg-panel)] px-1 font-mono text-[9px]">
+                  Ctrl+K
+                </kbd>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenQuickChat}
+                title="Open Quick-Chat Overlay (Alt+Space)"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
+              >
+                <Zap className="h-3.5 w-3.5" />
+              </button>
               <PullQueuePopover pullJobs={pullJobs} />
               <UnifiedModelPicker
                 models={allModels}
@@ -393,13 +422,33 @@ export function AppShell({
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
-          {hardwareInfo && (
-            <span className="hidden text-[var(--text-muted)] sm:inline">
-              {hardwareInfo.totalVramBytes > 0
-                ? `${formatBytes(hardwareInfo.totalVramBytes)} VRAM · `
-                : ''}
-              {formatBytes(hardwareInfo.ramTotalBytes)} RAM
-            </span>
+          {primaryGpu ? (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('server');
+                setServerSubTab('loaded');
+              }}
+              title={`${primaryGpu.name} — Click for live GPU telemetry graphs`}
+              className="hidden items-center gap-1.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] sm:inline-flex"
+            >
+              <Activity className="h-3 w-3 text-[var(--accent)]" />
+              <span>
+                GPU {primaryGpu.utilizationPercent !== undefined ? `${Math.round(primaryGpu.utilizationPercent)}%` : '—'}
+                {' · '}
+                {formatBytes(primaryGpu.vramUsedBytes)}/{formatBytes(primaryGpu.vramTotalBytes)}
+                {primaryGpu.temperatureC !== undefined ? ` · ${Math.round(primaryGpu.temperatureC)}°C` : ''}
+              </span>
+            </button>
+          ) : (
+            hardwareInfo && (
+              <span className="hidden text-[var(--text-muted)] sm:inline">
+                {hardwareInfo.totalVramBytes > 0
+                  ? `${formatBytes(hardwareInfo.totalVramBytes)} VRAM · `
+                  : ''}
+                {formatBytes(hardwareInfo.ramTotalBytes)} RAM
+              </span>
+            )
           )}
           <span
             className={cn(

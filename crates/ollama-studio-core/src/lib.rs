@@ -7,11 +7,13 @@ pub mod hardware;
 pub mod harnesses;
 pub mod mcp;
 pub mod ollama;
+pub mod profile;
 pub mod providers;
 pub mod proxy;
 pub mod secrets;
 pub mod settings;
 pub mod skills;
+pub mod telemetry;
 pub mod types;
 
 use crate::activity::ActivityLogger;
@@ -30,6 +32,7 @@ use crate::proxy::InspectingProxyServer;
 use crate::secrets::SecretStore;
 use crate::settings::SettingsStore;
 use crate::skills::{build_skills_prompt_section, SkillStore};
+use crate::telemetry::HardwareTelemetryMonitor;
 use crate::types::{
     AppRuntimeInfo, HarnessLaunchContext, HarnessMcpSkillsBundle, LaunchHarnessPtyInput,
     OllamaModelTuningParams,
@@ -59,6 +62,7 @@ pub struct StudioCore {
     pub proxy: Arc<InspectingProxyServer>,
     pub daemon: Arc<OllamaDaemonManager>,
     pub runtimes: Arc<OllamaRuntimeManager>,
+    pub telemetry: Arc<HardwareTelemetryMonitor>,
 }
 
 impl StudioCore {
@@ -97,6 +101,7 @@ impl StudioCore {
         ));
         let daemon = Arc::new(OllamaDaemonManager::new(Arc::clone(&activity), None));
         let runtimes = Arc::new(OllamaRuntimeManager::new(None, None));
+        let telemetry = Arc::new(HardwareTelemetryMonitor::new());
 
         activity.log(
             "ollama",
@@ -137,6 +142,7 @@ impl StudioCore {
             proxy,
             daemon,
             runtimes,
+            telemetry,
         })
     }
 

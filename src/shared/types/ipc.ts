@@ -29,7 +29,9 @@ import type {
   OllamaHostProfile,
   OllamaModelShowInfo,
   PullJob,
-  RunningOllamaModel
+  RunningOllamaModel,
+  TelemetrySnapshot,
+  TelemetryState
 } from './ollama';
 import type {
   ActivityStreamState,
@@ -45,6 +47,7 @@ import type {
 import type {
   AppSettings,
   InstalledOllamaRuntime,
+  ProfileImportSummary,
   RemoteOllamaReleaseAsset,
   RuntimeDownloadProgress,
   ThemePreset
@@ -232,6 +235,7 @@ export interface OllamaStudioApi {
     modelDefaults?: Partial<AppSettings['modelDefaults']>;
     developer?: Partial<AppSettings['developer']>;
     ollama?: Partial<AppSettings['ollama']>;
+    desktop?: Partial<AppSettings['desktop']>;
   }) => Promise<AppSettings>;
   resetAppSettings: () => Promise<AppSettings>;
   saveCustomTheme: (preset: ThemePreset) => Promise<AppSettings>;
@@ -260,4 +264,16 @@ export interface OllamaStudioApi {
   saveSkill: (input: SaveAgentSkillInput) => Promise<AgentSkill>;
   deleteSkill: (skillId: string) => Promise<void>;
   importSkillMarkdown: (rawMarkdown: string, sourcePath?: string) => Promise<AgentSkill>;
+
+  // Phase 9: Live GPU Telemetry, Smart Auto-Unload, Profile Backup & Desktop UX
+  getTelemetryState: () => Promise<TelemetryState>;
+  sampleTelemetryNow: () => Promise<TelemetrySnapshot>;
+  onTelemetryUpdated: (callback: (state: TelemetryState) => void) => () => void;
+  unloadAllModels: (hostUrl?: string) => Promise<{ unloaded: string[]; hostUrl: string }>;
+  exportSettingsProfile: () => Promise<string>;
+  importSettingsProfile: (rawJson: string) => Promise<ProfileImportSummary>;
+  toggleQuickChatWindow: () => Promise<void>;
+  onDesktopAction: (
+    callback: (action: { type: string; payload?: string }) => void
+  ) => () => void;
 }

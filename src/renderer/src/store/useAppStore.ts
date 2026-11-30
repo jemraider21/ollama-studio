@@ -6,7 +6,7 @@ import type {
   PtySessionInfo
 } from '@shared/types/harnesses';
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
-import type { PullJob } from '@shared/types/ollama';
+import type { PullJob, TelemetryState } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
 import type {
   ActivityStreamState,
@@ -68,6 +68,7 @@ interface AppState {
   trafficLogs: TrafficLogEntry[];
   selectedTrafficId: string | null;
   activityState: ActivityStreamState;
+  telemetryState: TelemetryState;
   appSettings: AppSettings;
   setActiveTab: (tab: NavigationTab) => void;
   toggleTheme: () => void;
@@ -106,6 +107,7 @@ interface AppState {
   setTrafficLogs: (logs: TrafficLogEntry[]) => void;
   setSelectedTrafficId: (id: string | null) => void;
   setActivityState: (state: ActivityStreamState) => void;
+  setTelemetryState: (state: TelemetryState) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -136,6 +138,10 @@ export const useAppStore = create<AppState>((set) => ({
     entries: [],
     tailingSystemOllama: false,
     systemTailError: null
+  },
+  telemetryState: {
+    history: [],
+    autoUnloadEvents: []
   },
   appSettings: DEFAULT_APP_SETTINGS,
   setActiveTab: (activeTab) => set({ activeTab }),
@@ -277,5 +283,6 @@ export const useAppStore = create<AppState>((set) => ({
   setProxyStatus: (proxyStatus) => set({ proxyStatus }),
   setTrafficLogs: (trafficLogs) => set({ trafficLogs }),
   setSelectedTrafficId: (selectedTrafficId) => set({ selectedTrafficId }),
-  setActivityState: (activityState) => set({ activityState })
+  setActivityState: (activityState) => set({ activityState }),
+  setTelemetryState: (telemetryState) => set({ telemetryState })
 }));

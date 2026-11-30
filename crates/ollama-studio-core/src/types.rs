@@ -1306,6 +1306,52 @@ impl Default for OllamaEngineSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopAutomationSettings {
+    #[serde(default = "default_true")]
+    pub enable_tray_icon: bool,
+    #[serde(default)]
+    pub minimize_to_tray_on_close: bool,
+    #[serde(default = "default_quick_chat_hotkey")]
+    pub quick_chat_hotkey: String,
+    #[serde(default = "default_true")]
+    pub telemetry_enabled: bool,
+    #[serde(default = "default_telemetry_interval")]
+    pub telemetry_poll_interval_sec: u32,
+    #[serde(default)]
+    pub idle_auto_unload_enabled: bool,
+    #[serde(default = "default_idle_minutes")]
+    pub idle_auto_unload_minutes: u32,
+    #[serde(default)]
+    pub game_mode_auto_unload_enabled: bool,
+}
+
+fn default_quick_chat_hotkey() -> String {
+    "Alt+Space".to_string()
+}
+fn default_telemetry_interval() -> u32 {
+    3
+}
+fn default_idle_minutes() -> u32 {
+    15
+}
+
+impl Default for DesktopAutomationSettings {
+    fn default() -> Self {
+        Self {
+            enable_tray_icon: true,
+            minimize_to_tray_on_close: false,
+            quick_chat_hotkey: default_quick_chat_hotkey(),
+            telemetry_enabled: true,
+            telemetry_poll_interval_sec: default_telemetry_interval(),
+            idle_auto_unload_enabled: false,
+            idle_auto_unload_minutes: default_idle_minutes(),
+            game_mode_auto_unload_enabled: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -1321,6 +1367,74 @@ pub struct AppSettings {
     pub developer: DeveloperSettings,
     #[serde(default)]
     pub ollama: OllamaEngineSettings,
+    #[serde(default)]
+    pub desktop: DesktopAutomationSettings,
+}
+
+// ─── Phase 9: Live GPU Telemetry, Auto-Unload & Profile Export/Import ───────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTelemetrySample {
+    pub gpu_index: usize,
+    pub name: String,
+    pub vendor: String, // "nvidia" | "amd" | "intel" | "unknown"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utilization_percent: Option<f64>,
+    pub vram_used_bytes: u64,
+    pub vram_total_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature_c: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_draw_watts: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_limit_watts: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoUnloadEvent {
+    pub timestamp: String,
+    pub trigger: String, // "game-mode" | "idle" | "manual"
+    pub reason: String,
+    pub unloaded_models: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetrySnapshot {
+    pub timestamp: String,
+    pub gpus: Vec<GpuTelemetrySample>,
+    pub ram_used_bytes: u64,
+    pub ram_total_bytes: u64,
+    pub gamemode_active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gamemode_source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop_idle_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryState {
+    pub history: Vec<TelemetrySnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest: Option<TelemetrySnapshot>,
+    pub auto_unload_events: Vec<AutoUnloadEvent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileImportSummary {
+    pub schema_version: u32,
+    pub settings_restored: bool,
+    pub hosts_imported: usize,
+    pub mcp_servers_imported: usize,
+    pub skills_imported: usize,
+    pub custom_harnesses_imported: usize,
+    pub daemon_restored: bool,
+    pub proxy_restored: bool,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

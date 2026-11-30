@@ -164,7 +164,16 @@ function createTauriStudioApi(): OllamaStudioApi {
     saveSkill: (input) => invoke('skills_save', { input }),
     deleteSkill: (skillId) => invoke('skills_delete', { skillId }),
     importSkillMarkdown: (rawMarkdown, sourcePath) =>
-      invoke('skills_import_markdown', { rawMarkdown, sourcePath })
+      invoke('skills_import_markdown', { rawMarkdown, sourcePath }),
+
+    getTelemetryState: () => invoke('telemetry_get_state'),
+    sampleTelemetryNow: () => invoke('telemetry_sample_now'),
+    onTelemetryUpdated: (cb) => subscribeEvent('telemetry:updated', cb),
+    unloadAllModels: (hostUrl) => invoke('ollama_unload_all_models', { hostUrl }),
+    exportSettingsProfile: () => invoke('profile_export_json'),
+    importSettingsProfile: (rawJson) => invoke('profile_import_json', { rawJson }),
+    toggleQuickChatWindow: () => invoke('desktop_toggle_quick_chat'),
+    onDesktopAction: (cb) => subscribeEvent('desktop:action', cb)
   };
 }
 

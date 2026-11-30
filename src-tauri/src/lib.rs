@@ -14,8 +14,15 @@ use ollama_studio_core::{
     StudioCore,
 };
 use serde_json::{json, Value};
-use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -1159,11 +1166,106 @@ fn runtime_uninstall(state: State<'_, AppState>, runtime_id: String) -> Result<(
     Ok(())
 }
 
+// ─── Phase 9: Telemetry, Smart Auto-Unload, Profile Backup & Desktop UX ─────
+
+#[tauri::command]
+fn telemetry_get_state(state: State<'_, AppState>) -> TelemetryState {
+    state.core.telemetry.get_state()
+}
+
+#[tauri::command]
+async fn telemetry_sample_now(state: State<'_, AppState>) -> Result<TelemetrySnapshot, String> {
+    Ok(state.core.telemetry.sample_now().await)
+}
+
+#[tauri::command]
+async fn ollama_unload_all_models(
+    state: State<'_, AppState>,
+    host_url: Option<String>,
+) -> Result<Value, String> {
+    let target = ollama_studio_core::config::normalize_host_url(host_url.as_deref());
+    let unloaded = state
+        .core
+        .telemetry
+        .unload_all_running(
+            &state.core.client,
+            &state.core.config,
+            &state.core.activity,
+            Some(&target),
+            "manual",
+            "User requested Unload All Models",
+        )
+        .await;
+    Ok(json!({ "unloaded": unloaded, "hostUrl": target }))
+}
+
+#[tauri::command]
+fn profile_export_json(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .core
+        .export_profile_json(&app.package_info().version.to_string())
+        .map_err(err_str)
+}
+
+#[tauri::command]
+async fn profile_import_json(
+    state: State<'_, AppState>,
+    raw_json: String,
+) -> Result<ProfileImportSummary, String> {
+    state
+        .core
+        .import_profile_json(&raw_json)
+        .await
+        .map_err(err_str)
+}
+
+fn toggle_quick_chat_window_inner(app: &AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("quick-chat") {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let _ = win.hide();
+        } else {
+            let _ = win.center();
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        return Ok(());
+    }
+
+    let win = WebviewWindowBuilder::new(
+        app,
+        "quick-chat",
+        WebviewUrl::App("index.html?view=quick-chat".into()),
+    )
+    .title("Ollama Studio — Quick Chat")
+    .inner_size(680.0, 520.0)
+    .min_inner_size(460.0, 360.0)
+    .resizable(true)
+    .always_on_top(true)
+    .center()
+    .build()
+    .map_err(err_str)?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn desktop_toggle_quick_chat(app: AppHandle) -> Result<(), String> {
+    toggle_quick_chat_window_inner(&app)
+}
+
 // ─── Tauri App Entrypoint ───────────────────────────────────────────────────
 
 pub fn run() {
     let core = Arc::new(StudioCore::new().expect("Failed to initialize Ollama Studio Rust core"));
     let shutdown_core = Arc::clone(&core);
+    let quitting = Arc::new(AtomicBool::new(false));
+    let tray_ready = Arc::new(AtomicBool::new(false));
+    let win_event_core = Arc::clone(&core);
+    let win_event_quitting = Arc::clone(&quitting);
+    let win_event_tray_ready = Arc::clone(&tray_ready);
+    let setup_quitting = Arc::clone(&quitting);
+    let setup_tray_ready = Arc::clone(&tray_ready);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1172,8 +1274,217 @@ pub fn run() {
         .manage(AppState {
             core: Arc::clone(&core),
         })
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let label = window.label();
+                if label == "quick-chat" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if label == "main"
+                    && !win_event_quitting.load(Ordering::SeqCst)
+                    && win_event_tray_ready.load(Ordering::SeqCst)
+                    && win_event_core
+                        .settings
+                        .get_settings()
+                        .desktop
+                        .minimize_to_tray_on_close
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(move |app| {
+            // Start live GPU telemetry + idle/game-mode auto-unload background loop
+            core.telemetry.spawn_background_loop(
+                core.client.clone(),
+                Arc::clone(&core.config),
+                Arc::clone(&core.settings),
+                Arc::clone(&core.activity),
+            );
+
+            // Set up native Linux System Tray if enabled
+            if core.settings.get_settings().desktop.enable_tray_icon {
+                let open_item = MenuItem::with_id(app, "open", "Open Ollama Studio", true, None::<&str>);
+                let quick_chat_item =
+                    MenuItem::with_id(app, "quick-chat", "Quick Chat Overlay", true, None::<&str>);
+                let sep1 = PredefinedMenuItem::separator(app);
+                let unload_all_item = MenuItem::with_id(
+                    app,
+                    "unload-all",
+                    "Unload All Loaded Models",
+                    true,
+                    None::<&str>,
+                );
+                let toggle_daemon_item = MenuItem::with_id(
+                    app,
+                    "toggle-daemon",
+                    "Start / Stop Managed Ollama",
+                    true,
+                    None::<&str>,
+                );
+                let sep2 = PredefinedMenuItem::separator(app);
+                let quit_item = MenuItem::with_id(app, "quit", "Quit Ollama Studio", true, None::<&str>);
+
+                if let (
+                    Ok(open_item),
+                    Ok(quick_chat_item),
+                    Ok(sep1),
+                    Ok(unload_all_item),
+                    Ok(toggle_daemon_item),
+                    Ok(sep2),
+                    Ok(quit_item),
+                ) = (
+                    open_item,
+                    quick_chat_item,
+                    sep1,
+                    unload_all_item,
+                    toggle_daemon_item,
+                    sep2,
+                    quit_item,
+                ) {
+                    if let Ok(menu) = Menu::with_items(
+                        app,
+                        &[
+                            &open_item,
+                            &quick_chat_item,
+                            &sep1,
+                            &unload_all_item,
+                            &toggle_daemon_item,
+                            &sep2,
+                            &quit_item,
+                        ],
+                    ) {
+                        let tray_core = Arc::clone(&core);
+                        let tray_quit = Arc::clone(&setup_quitting);
+                        let mut builder = TrayIconBuilder::with_id("ollama-studio-tray")
+                            .menu(&menu)
+                            .tooltip("Ollama Studio")
+                            .on_menu_event(move |app_handle, ev| match ev.id.as_ref() {
+                                "open" => {
+                                    if let Some(w) = app_handle.get_webview_window("main") {
+                                        let _ = w.unminimize();
+                                        let _ = w.show();
+                                        let _ = w.set_focus();
+                                    }
+                                }
+                                "quick-chat" => {
+                                    let _ = toggle_quick_chat_window_inner(app_handle);
+                                }
+                                "unload-all" => {
+                                    let c = Arc::clone(&tray_core);
+                                    let h = app_handle.clone();
+                                    tauri::async_runtime::spawn(async move {
+                                        let local_url = c
+                                            .config
+                                            .list_hosts()
+                                            .into_iter()
+                                            .find(|host| host.is_local)
+                                            .map(|host| host.url);
+                                        let _ = c
+                                            .telemetry
+                                            .unload_all_running(
+                                                &c.client,
+                                                &c.config,
+                                                &c.activity,
+                                                local_url.as_deref(),
+                                                "manual",
+                                                "Triggered from System Tray",
+                                            )
+                                            .await;
+                                        let _ = h.emit(
+                                            "desktop:action",
+                                            json!({ "type": "models-unloaded" }),
+                                        );
+                                    });
+                                }
+                                "toggle-daemon" => {
+                                    let c = Arc::clone(&tray_core);
+                                    let h = app_handle.clone();
+                                    tauri::async_runtime::spawn(async move {
+                                        if c.daemon.get_state().managed_by_studio {
+                                            let _ = c.daemon.stop_managed().await;
+                                        } else {
+                                            let app_settings = c.settings.get_settings();
+                                            let (binary_path, lib_dir) = c
+                                                .runtimes
+                                                .resolve_runtime_binary(
+                                                    &app_settings.ollama.active_runtime_id,
+                                                )
+                                                .await;
+                                            let mut engine = app_settings.ollama;
+                                            engine.enable_debug_logs = engine.enable_debug_logs
+                                                || app_settings.developer.enable_ollama_debug_logs;
+                                            let _ = c
+                                                .daemon
+                                                .start_managed(
+                                                    &c.client,
+                                                    &binary_path,
+                                                    lib_dir.as_deref(),
+                                                    &engine,
+                                                )
+                                                .await;
+                                        }
+                                        let _ = h.emit(
+                                            "desktop:action",
+                                            json!({ "type": "daemon-toggled" }),
+                                        );
+                                    });
+                                }
+                                "quit" => {
+                                    tray_quit.store(true, Ordering::SeqCst);
+                                    app_handle.exit(0);
+                                }
+                                _ => {}
+                            })
+                            .on_tray_icon_event(|tray, event| {
+                                if let TrayIconEvent::Click {
+                                    button: MouseButton::Left,
+                                    button_state: MouseButtonState::Up,
+                                    ..
+                                } = event
+                                {
+                                    let app_handle = tray.app_handle();
+                                    if let Some(w) = app_handle.get_webview_window("main") {
+                                        let _ = w.unminimize();
+                                        let _ = w.show();
+                                        let _ = w.set_focus();
+                                    }
+                                }
+                            });
+                        if let Some(icon) = app.default_window_icon().cloned() {
+                            builder = builder.icon(icon);
+                        }
+                        match builder.build(app) {
+                            Ok(_) => {
+                                setup_tray_ready.store(true, Ordering::SeqCst);
+                            }
+                            Err(err) => {
+                                core.activity.log(
+                                    "ollama",
+                                    "warn",
+                                    None,
+                                    format!("System tray unavailable on this desktop session: {err}"),
+                                    None,
+                                    None,
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
             // Forward all core broadcast channels into Tauri events
+            {
+                let handle = app.handle().clone();
+                let mut rx = core.telemetry.subscribe();
+                tauri::async_runtime::spawn(async move {
+                    while let Ok(st) = rx.recv().await {
+                        let _ = handle.emit("telemetry:updated", st);
+                    }
+                });
+            }
             {
                 let handle = app.handle().clone();
                 let mut rx = core.pull_queue.subscribe();
@@ -1327,6 +1638,12 @@ pub fn run() {
             runtime_download,
             runtime_cancel_download,
             runtime_uninstall,
+            telemetry_get_state,
+            telemetry_sample_now,
+            ollama_unload_all_models,
+            profile_export_json,
+            profile_import_json,
+            desktop_toggle_quick_chat,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Ollama Studio Tauri application")

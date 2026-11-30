@@ -203,7 +203,22 @@ const api: OllamaStudioApi = {
   listSkills: async () => [],
   saveSkill: nativeAgentToolsRequired,
   deleteSkill: nativeAgentToolsRequired,
-  importSkillMarkdown: nativeAgentToolsRequired
+  importSkillMarkdown: nativeAgentToolsRequired,
+
+  getTelemetryState: async () => ({ history: [], autoUnloadEvents: [] }),
+  sampleTelemetryNow: async () => ({
+    timestamp: new Date().toISOString(),
+    gpus: [],
+    ramUsedBytes: 0,
+    ramTotalBytes: 0,
+    gamemodeActive: false
+  }),
+  onTelemetryUpdated: () => () => {},
+  unloadAllModels: async (hostUrl) => ({ unloaded: [], hostUrl: hostUrl ?? '' }),
+  exportSettingsProfile: nativeAgentToolsRequired,
+  importSettingsProfile: nativeAgentToolsRequired,
+  toggleQuickChatWindow: async () => {},
+  onDesktopAction: () => () => {}
 };
 
 contextBridge.exposeInMainWorld('ollamaStudio', api);

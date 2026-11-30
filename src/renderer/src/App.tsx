@@ -13,7 +13,9 @@ import type {
 } from '@shared/types/chat';
 import type { ProjectKind } from '@shared/types/harnesses';
 import type { OllamaDaemonConfig, ProxyConfig } from '@shared/types/server';
+import { CommandPalette } from '@renderer/components/common/CommandPalette';
 import { AppShell } from '@renderer/components/layout/AppShell';
+import { QuickChatOverlay } from '@renderer/features/chat/QuickChatOverlay';
 import {
   clearPtyBuffer,
   pushPtyBufferData
@@ -61,10 +63,17 @@ function StudioRoot() {
   const trafficLogs = useAppStore((s) => s.trafficLogs);
   const setTrafficLogs = useAppStore((s) => s.setTrafficLogs);
   const setActivityState = useAppStore((s) => s.setActivityState);
+  const setTelemetryState = useAppStore((s) => s.setTelemetryState);
   const appSettings = useAppStore((s) => s.appSettings);
   const setAppSettings = useAppStore((s) => s.setAppSettings);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
+  const isStandaloneQuickChat =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('view') === 'quick-chat';
+
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [isStartingLocal, setIsStartingLocal] = useState(false);
   const [startMessage, setStartMessage] = useState<string | null>(null);
   const [chatSearch, setChatSearch] = useState('');
@@ -105,9 +114,19 @@ function StudioRoot() {
     });
   }, [activeHostUrl, qc, setActiveTab, setActivityState, setAppSettings, setProxyStatus]);
 
-  // Global keyboard zoom shortcuts (Ctrl+=, Ctrl+-, Ctrl+0) synchronized with Appearance uiScalePercent
+  // Global keyboard shortcuts: Command Palette (Ctrl+K), Quick-Chat (Alt+Space), Zoom (Ctrl +/-/0)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+      if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'Space')) {
+        e.preventDefault();
+        setQuickChatOpen((prev) => !prev);
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key;
       let nextScale: number | null = null;
@@ -129,6 +148,28 @@ function StudioRoot() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setAppSettings]);
+
+  // Live GPU Telemetry & Desktop Tray Action subscriptions
+  useEffect(() => {
+    void window.ollamaStudio.getTelemetryState().then(setTelemetryState);
+    const unsubTelemetry = window.ollamaStudio.onTelemetryUpdated((state) => {
+      setTelemetryState(state);
+    });
+    const unsubDesktop = window.ollamaStudio.onDesktopAction((action) => {
+      if (action.type === 'models-unloaded') {
+        void qc.invalidateQueries({ queryKey: ['ollama-running'] });
+        void qc.invalidateQueries({ queryKey: ['ollama-installed'] });
+      } else if (action.type === 'daemon-toggled') {
+        void qc.invalidateQueries({ queryKey: ['daemon-state'] });
+        void qc.invalidateQueries({ queryKey: ['ollama-ping'] });
+        void qc.invalidateQueries({ queryKey: ['ollama-running'] });
+      }
+    });
+    return () => {
+      unsubTelemetry();
+      unsubDesktop();
+    };
+  }, [qc, setTelemetryState]);
 
   // Proxy status & live traffic log subscription
   useEffect(() => {
@@ -619,7 +660,28 @@ function StudioRoot() {
   const providers = providersQuery.data ?? [];
   const activeHost = hosts.find((host) => host.id === activeHostId);
 
+  const handleOpenQuickChat = () => {
+    if ('__TAURI_INTERNALS__' in window) {
+      void window.ollamaStudio.toggleQuickChatWindow().catch(() => {
+        setQuickChatOpen(true);
+      });
+    } else {
+      setQuickChatOpen((prev) => !prev);
+    }
+  };
+
+  if (isStandaloneQuickChat) {
+    return (
+      <QuickChatOverlay
+        standalone
+        allModels={allModelsQuery.data ?? []}
+        runningModels={runningModels}
+      />
+    );
+  }
+
   return (
+    <>
     <AppShell
       runtimeInfo={runtimeQuery.data}
       hardwareInfo={hardwareQuery.data}
@@ -637,6 +699,8 @@ function StudioRoot() {
       }}
       onLoadModel={handleLoadModel}
       onUnloadModel={handleUnloadModel}
+      onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+      onOpenQuickChat={handleOpenQuickChat}
       leftSidebarContent={
         <LeftSidebarContent
           activeTab={activeTab}
@@ -740,6 +804,56 @@ function StudioRoot() {
         />
       }
     />
+
+    <CommandPalette
+      open={commandPaletteOpen}
+      onClose={() => setCommandPaletteOpen(false)}
+      activeHost={activeHost}
+      installedModels={installedModels}
+      runningModels={runningModels}
+      chatSessions={chatSessionsQuery.data ?? []}
+      projects={projects}
+      proxyStatus={proxyStatus}
+      daemonState={daemonStateQuery.data}
+      onNewChat={handleNewChat}
+      onLoadModel={handleLoadModel}
+      onUnloadModel={handleUnloadModel}
+      onUnloadAllModels={async () => {
+        await window.ollamaStudio.unloadAllModels(activeHostUrl);
+        void runningQuery.refetch();
+      }}
+      onToggleProxy={async () => {
+        if (proxyStatus?.running) {
+          await handleStopProxy();
+        } else {
+          await handleStartProxy();
+        }
+      }}
+      onToggleDaemon={async () => {
+        if (daemonStateQuery.data?.managedByStudio) {
+          await handleStopManagedOllama();
+        } else {
+          await handleStartManagedOllama();
+        }
+      }}
+      onRefreshAll={refreshLibrary}
+      onOpenQuickChat={handleOpenQuickChat}
+    />
+
+    {quickChatOpen && (
+      <QuickChatOverlay
+        onClose={() => setQuickChatOpen(false)}
+        onOpenInMainChat={(sid) => {
+          setQuickChatOpen(false);
+          setActiveChatSessionId(sid);
+          setActiveTab('chat');
+          void qc.invalidateQueries({ queryKey: ['chat-sessions'] });
+        }}
+        allModels={allModelsQuery.data ?? []}
+        runningModels={runningModels}
+      />
+    )}
+    </>
   );
 }
 
