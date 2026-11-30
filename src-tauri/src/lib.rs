@@ -723,7 +723,7 @@ async fn harnesses_preview_launch(
 ) -> Result<HarnessLaunchPreview, String> {
     let ctx = state
         .core
-        .resolve_harness_launch_context(&input)
+        .resolve_harness_launch_context(&input, false)
         .await
         .map_err(err_str)?;
     state
@@ -740,7 +740,7 @@ async fn harnesses_preview_config_sync(
 ) -> Result<ProjectConfigPreview, String> {
     let ctx = state
         .core
-        .resolve_harness_launch_context(&input)
+        .resolve_harness_launch_context(&input, false)
         .await
         .map_err(err_str)?;
     state
@@ -757,7 +757,7 @@ async fn harnesses_apply_config_sync(
 ) -> Result<Value, String> {
     let ctx = state
         .core
-        .resolve_harness_launch_context(&input)
+        .resolve_harness_launch_context(&input, false)
         .await
         .map_err(err_str)?;
     let file_path = state
@@ -780,7 +780,7 @@ async fn pty_launch(
         .ok_or_else(|| format!("Unknown harness \"{}\"", input.harness_id))?;
     let ctx = state
         .core
-        .resolve_harness_launch_context(&input)
+        .resolve_harness_launch_context(&input, true)
         .await
         .map_err(err_str)?;
     let mut spec = build_harness_launch_spec(&harness, &ctx);

@@ -1,3 +1,4 @@
+import { mutedFor, useChatCapabilities } from './chatCapabilities';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -304,10 +305,9 @@ export function ChatView({
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
   const chatSettings = useAppStore((s) => s.appSettings.chat);
-  const chatDisabledMcpIds = useAppStore((s) => s.chatDisabledMcpIds);
-  const chatDisabledSkillIds = useAppStore((s) => s.chatDisabledSkillIds);
-  const toggleChatMcpServer = useAppStore((s) => s.toggleChatMcpServer);
-  const toggleChatSkill = useAppStore((s) => s.toggleChatSkill);
+  const sessionId = useAppStore(s => s.activeChatSessionId);
+  const muted = useChatCapabilities(s => mutedFor(s, sessionId));
+  const toggle = useChatCapabilities(s => s.toggle);
 
   const { data: mcpServers = [] } = useQuery({
     queryKey: ['mcp-servers'],
@@ -421,8 +421,13 @@ export function ChatView({
     }
   };
 
-  const handleCopy = (id: string, text: string) => {
-    void navigator.clipboard.writeText(text);
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await window.ollamaStudio.writeClipboardText(text);
+    } catch {
+      setAttachError('Could not copy the message to the clipboard.');
+      return;
+    }
     setCopiedId(id);
     setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
   };
@@ -873,12 +878,12 @@ export function ChatView({
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
             <div className="flex flex-wrap items-center gap-1.5">
               {enabledMcpServers.map((srv) => {
-                const active = !chatDisabledMcpIds.includes(srv.id);
+                const active = !muted.servers.includes(srv.id);
                 return (
                   <button
                     key={srv.id}
                     type="button"
-                    onClick={() => toggleChatMcpServer(srv.id)}
+                    onClick={() => toggle(sessionId, 'servers', srv.id)}
                     title={
                       active
                         ? `MCP "${srv.name}" is active for this chat — click to mute`
@@ -898,12 +903,12 @@ export function ChatView({
               })}
 
               {enabledAgentSkills.map((sk) => {
-                const active = !chatDisabledSkillIds.includes(sk.id);
+                const active = !muted.skills.includes(sk.id);
                 return (
                   <button
                     key={sk.id}
                     type="button"
-                    onClick={() => toggleChatSkill(sk.id)}
+                    onClick={() => toggle(sessionId, 'skills', sk.id)}
                     title={
                       active
                         ? `Skill "${sk.name}" is active for this chat — click to mute`

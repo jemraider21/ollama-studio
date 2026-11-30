@@ -720,14 +720,13 @@ async fn execute_tool_calls(
             error: None,
             duration_ms: None,
         };
-        emit_tool_event(tx, stream_id, session_id, message_id, "tool-call", rec.clone());
-
         if needs_approval {
             let (approval_tx, approval_rx) = oneshot::channel();
             pending_approvals
                 .lock()
                 .unwrap()
                 .insert(call.id.clone(), approval_tx);
+            emit_tool_event(tx, stream_id, session_id, message_id, "tool-call", rec.clone());
             let approved = tokio::select! {
                 _ = &mut *cancel_rx => {
                     pending_approvals.lock().unwrap().remove(&call.id);
@@ -749,8 +748,8 @@ async fn execute_tool_calls(
                 continue;
             }
             rec.status = "running".to_string();
-            emit_tool_event(tx, stream_id, session_id, message_id, "tool-call", rec.clone());
         }
+        emit_tool_event(tx, stream_id, session_id, message_id, "tool-call", rec.clone());
 
         let args_val: Value =
             serde_json::from_str(&call.arguments_json).unwrap_or_else(|_| json!({}));

@@ -12,6 +12,8 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
+use futures_util::TryStreamExt;
+use tokio_util::io::StreamReader;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -471,7 +473,7 @@ async fn mcp_stdio_rpc(
     cmd.args(&host_cmd.args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     if !is_running_in_flatpak() {
         cmd.envs(&env);
@@ -572,6 +574,7 @@ async fn mcp_http_post_jsonrpc(
     headers: Option<&HashMap<String, String>>,
     secret_token: Option<&str>,
     session_id: Option<&str>,
+    protocol: Option<&str>,
     payload: &Value,
 ) -> Result<(Option<String>, Value)> {
     let mut req = client
@@ -592,6 +595,9 @@ async fn mcp_http_post_jsonrpc(
         req = req.header("Mcp-Session-Id", sid);
     }
 
+    if let Some(version) = protocol {
+        req = req.header("MCP-Protocol-Version", version);
+    }
     let resp = req.send().await?;
     let next_sid = resp
         .headers()
@@ -605,31 +611,44 @@ async fn mcp_http_post_jsonrpc(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let text = resp.text().await?;
-
     if !status.is_success() {
-        return Err(anyhow!("MCP HTTP server returned HTTP {status}: {text}"));
+        return Err(anyhow!("MCP HTTP server returned HTTP {status}: {}", resp.text().await?));
     }
-
-    if content_type.contains("text/event-stream") || text.trim_start().starts_with("event:") || text.trim_start().starts_with("data:") {
-        for line in text.lines() {
-            if let Some(rest) = line.trim().strip_prefix("data:") {
-                let data = rest.trim();
-                if data.starts_with('{') {
-                    if let Ok(v) = serde_json::from_str::<Value>(data) {
-                        if v.get("result").is_some() || v.get("error").is_some() {
-                            return Ok((next_sid, v));
-                        }
+    let Some(id) = payload.get("id") else {
+        return Ok((next_sid, Value::Null));
+    };
+    let frame: Value = if content_type.contains("text/event-stream") {
+        let stream = resp.bytes_stream().map_err(std::io::Error::other);
+        let mut lines = BufReader::new(StreamReader::new(stream)).lines();
+        let mut data = String::new();
+        loop {
+            let line = lines.next_line().await?;
+            if line.as_deref().unwrap_or("").is_empty() {
+                if !data.is_empty() {
+                    let event: Value = serde_json::from_str(&data)?;
+                    if event.get("id") == Some(id) {
+                        break event;
                     }
+                    data.clear();
                 }
+                if line.is_none() {
+                    return Err(anyhow!("MCP SSE stream ended before the requested response"));
+                }
+            } else if let Some(value) = line.as_deref().and_then(|s| s.strip_prefix("data:")) {
+                data.push_str(value.trim_start());
+                data.push('\n');
             }
         }
-        return Err(anyhow!("MCP SSE response contained no JSON-RPC payload"));
+    } else {
+        resp.json().await?
+    };
+    if frame.get("id") != Some(id) {
+        return Err(anyhow!("MCP response ID did not match the request"));
     }
-
-    let parsed: Value = serde_json::from_str(&text)
-        .map_err(|e| anyhow!("Invalid JSON from MCP HTTP server: {e}"))?;
-    Ok((next_sid, parsed))
+    if let Some(error) = frame.get("error") {
+        return Err(anyhow!("{}", error["message"].as_str().unwrap_or("MCP server returned an error")));
+    }
+    Ok((next_sid, frame))
 }
 
 async fn mcp_http_rpc(
@@ -651,20 +670,27 @@ async fn mcp_http_rpc(
         "id": 1,
         "method": "initialize",
         "params": {
-            "protocolVersion": "2024-11-05",
+            "protocolVersion": "2025-03-26",
             "capabilities": {},
             "clientInfo": { "name": "Ollama Studio", "version": "1.0.0" }
         }
     });
-    let (session_id, _) = mcp_http_post_jsonrpc(
+    let (session_id, initialized) = mcp_http_post_jsonrpc(
         client,
         url,
         server.headers.as_ref(),
         secret_token,
         None,
+        None,
         &init_req,
     )
     .await?;
+
+    let version = initialized.pointer("/result/protocolVersion").and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("MCP initialize response omitted the protocol version"))?;
+    mcp_http_post_jsonrpc(client, url, server.headers.as_ref(), secret_token,
+        session_id.as_deref(), Some(version),
+        &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await?;
 
     let target_req = json!({
         "jsonrpc": "2.0",
@@ -678,6 +704,7 @@ async fn mcp_http_rpc(
         server.headers.as_ref(),
         secret_token,
         session_id.as_deref(),
+        Some(version),
         &target_req,
     )
     .await?;
@@ -783,7 +810,7 @@ async fn handle_builtin_mcp_rpc(
 
     // JSON-RPC notifications have no id and expect HTTP 202 Accepted
     if method.starts_with("notifications/") || id.is_none() {
-        return (StatusCode::ACCEPTED, Json(json!({}))).into_response();
+        return (StatusCode::ACCEPTED, ()).into_response();
     }
     let req_id = id.unwrap_or(json!(1));
 
@@ -1326,7 +1353,8 @@ impl McpManager {
                     json!({
                         "type": "remote",
                         "url": Self::format_bridge_url(url, workspace_dir),
-                        "enabled": true
+                        "codemode": false,
+                        "oauth": false
                     }),
                 );
             }
@@ -1353,7 +1381,7 @@ impl McpManager {
                 if !headers.is_empty() {
                     m.insert("headers".to_string(), json!(headers));
                 }
-                m.insert("enabled".to_string(), json!(true));
+                m.insert("codemode".to_string(), json!(false));
                 out.insert(s.name, Value::Object(m));
             } else if let Some(cmd) = s.command.filter(|c| !c.trim().is_empty()) {
                 let mut command_vec = vec![cmd];
@@ -1370,7 +1398,7 @@ impl McpManager {
                 if !env.is_empty() {
                     m.insert("environment".to_string(), json!(env));
                 }
-                m.insert("enabled".to_string(), json!(true));
+                m.insert("codemode".to_string(), json!(false));
                 out.insert(s.name, Value::Object(m));
             }
         }
@@ -1725,6 +1753,10 @@ impl McpManager {
                         .output(),
                 )
                 .await??;
+                if !out.status.success() {
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    return Err(anyhow!("{}", stderr.lines().next().unwrap_or("Git command failed")));
+                }
                 let diff = String::from_utf8_lossy(&out.stdout);
                 if diff.trim().is_empty() {
                     Ok("No differences found.".to_string())
@@ -1755,6 +1787,10 @@ impl McpManager {
                         .output(),
                 )
                 .await??;
+                if !out.status.success() {
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    return Err(anyhow!("{}", stderr.lines().next().unwrap_or("Git command failed")));
+                }
                 Ok(truncate_output(&String::from_utf8_lossy(&out.stdout)))
             }
             _ => Err(anyhow!(
@@ -1796,6 +1832,52 @@ mod tests {
         let exported = mgr.export_mcp_json().unwrap();
         assert!(exported.contains("mcp-server-fetch"));
         assert!(exported.contains("https://example.com/mcp"));
+    }
+
+    #[tokio::test]
+    async fn http_mcp_initializes_session_and_reads_matching_sse_before_eof() {
+        use axum::body::{Body, Bytes};
+        use futures_util::{stream, StreamExt};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let initialized = Arc::new(AtomicBool::new(false));
+        let app = Router::new().route("/mcp", post({
+            let initialized = initialized.clone();
+            move |headers: HeaderMap, Json(request): Json<Value>| {
+                let initialized = initialized.clone();
+                async move {
+                    if request["method"] == "initialize" {
+                        return ([("mcp-session-id", "test-session")], Json(json!({
+                            "jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26"}
+                        }))).into_response();
+                    }
+                    assert_eq!(headers["mcp-session-id"], "test-session");
+                    assert_eq!(headers["mcp-protocol-version"], "2025-03-26");
+                    if request["method"] == "notifications/initialized" {
+                        initialized.store(true, Ordering::SeqCst);
+                        return StatusCode::ACCEPTED.into_response();
+                    }
+                    assert!(initialized.load(Ordering::SeqCst));
+                    let data = concat!(
+                        "data: {\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}\n\n",
+                        "data: {\"jsonrpc\":\"2.0\",\"id\":2,\n",
+                        "data: \"result\":{\"tools\":[]}}\n\n",
+                    );
+                    let chunks = stream::iter([Ok::<_, std::io::Error>(Bytes::from_static(data.as_bytes()))])
+                        .chain(stream::pending());
+                    ([("content-type", "text/event-stream")], Body::from_stream(chunks)).into_response()
+                }
+            }
+        }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut server = builtin_mcp_servers().remove(0);
+        server.url = Some(format!("http://{}/mcp", listener.local_addr().unwrap()));
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let result = tokio::time::timeout(Duration::from_secs(3),
+            mcp_http_rpc(&reqwest::Client::new(), &server, None, "tools/list", json!({})),
+        ).await.unwrap().unwrap();
+        assert_eq!(result, json!({"tools":[]}));
+        task.abort();
     }
 
     #[test]

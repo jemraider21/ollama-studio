@@ -84,10 +84,6 @@ interface AppState {
   appendChatStreamThinking: (streamId: string, thinkingDelta: string) => void;
   upsertChatStreamToolCall: (streamId: string, toolCall: ChatToolCallRecord) => void;
   clearChatStream: (streamId?: string) => void;
-  chatDisabledMcpIds: string[];
-  chatDisabledSkillIds: string[];
-  toggleChatMcpServer: (serverId: string) => void;
-  toggleChatSkill: (skillId: string) => void;
   setActiveProjectId: (projectId: string | null) => void;
   setSelectedHarnessId: (harnessId: string) => void;
   addPtySession: (session: PtySessionInfo) => void;
@@ -121,8 +117,6 @@ export const useAppStore = create<AppState>((set) => ({
   pullJobs: [],
   activeChatSessionId: null,
   activeChatStream: null,
-  chatDisabledMcpIds: [],
-  chatDisabledSkillIds: [],
   activeProjectId: null,
   selectedHarnessId: 'opencode',
   ptySessions: [],
@@ -230,18 +224,6 @@ export const useAppStore = create<AppState>((set) => ({
       }
       return { activeChatStream: null };
     }),
-  toggleChatMcpServer: (serverId) =>
-    set((state) => ({
-      chatDisabledMcpIds: state.chatDisabledMcpIds.includes(serverId)
-        ? state.chatDisabledMcpIds.filter((id) => id !== serverId)
-        : [...state.chatDisabledMcpIds, serverId]
-    })),
-  toggleChatSkill: (skillId) =>
-    set((state) => ({
-      chatDisabledSkillIds: state.chatDisabledSkillIds.includes(skillId)
-        ? state.chatDisabledSkillIds.filter((id) => id !== skillId)
-        : [...state.chatDisabledSkillIds, skillId]
-    })),
   setActiveProjectId: (activeProjectId) => set({ activeProjectId }),
   setSelectedHarnessId: (selectedHarnessId) => set({ selectedHarnessId }),
   addPtySession: (session) =>

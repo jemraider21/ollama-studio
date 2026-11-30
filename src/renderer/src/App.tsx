@@ -1,3 +1,4 @@
+import { mutedFor, useChatCapabilities } from './features/chat/chatCapabilities';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   QueryClient,
@@ -49,8 +50,6 @@ function StudioRoot() {
   const appendChatStreamThinking = useAppStore((s) => s.appendChatStreamThinking);
   const upsertChatStreamToolCall = useAppStore((s) => s.upsertChatStreamToolCall);
   const clearChatStream = useAppStore((s) => s.clearChatStream);
-  const chatDisabledMcpIds = useAppStore((s) => s.chatDisabledMcpIds);
-  const chatDisabledSkillIds = useAppStore((s) => s.chatDisabledSkillIds);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
   const ptySessions = useAppStore((s) => s.ptySessions);
@@ -526,6 +525,7 @@ function StudioRoot() {
 
   const handleDeleteChat = async (sessionId: string) => {
     await window.ollamaStudio.deleteChatSession(sessionId);
+    useChatCapabilities.getState().forget(sessionId);
     if (activeChatSessionId === sessionId) {
       setActiveChatSessionId(null);
     }
@@ -568,14 +568,16 @@ function StudioRoot() {
         }
       });
       targetSessionId = created.id;
+      useChatCapabilities.getState().adoptDraft(created.id);
       setActiveChatSessionId(created.id);
     }
 
+    const muted = mutedFor(useChatCapabilities.getState(), targetSessionId);
     const activeMcpServerIds = (mcpServersQuery.data ?? [])
-      .filter((srv) => srv.enabled && !chatDisabledMcpIds.includes(srv.id))
+      .filter((srv) => srv.enabled && !muted.servers.includes(srv.id))
       .map((srv) => srv.id);
     const activeSkillIds = (skillsQuery.data ?? [])
-      .filter((sk) => sk.enabled && !chatDisabledSkillIds.includes(sk.id))
+      .filter((sk) => sk.enabled && !muted.skills.includes(sk.id))
       .map((sk) => sk.id);
 
     await window.ollamaStudio.sendChatMessage({

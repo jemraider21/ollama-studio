@@ -203,10 +203,13 @@ export function SettingsView({
       {settingsSubTab === 'chat' && <ChatSettingsTab />}
 
       {/* Sub-tab 3b: MCP Servers */}
-      {settingsSubTab === 'mcp' && <McpSettingsTab />}
+      {(settingsSubTab === 'mcp' || settingsSubTab === 'skills') && !('__TAURI_INTERNALS__' in window) && (
+        <p className="p-4 text-sm">Open the Tauri edition to manage MCP servers and agent skills.</p>
+      )}
+      {settingsSubTab === 'mcp' && '__TAURI_INTERNALS__' in window && <McpSettingsTab />}
 
       {/* Sub-tab 3c: Agent Skills */}
-      {settingsSubTab === 'skills' && <SkillsSettingsTab />}
+      {settingsSubTab === 'skills' && '__TAURI_INTERNALS__' in window && <SkillsSettingsTab />}
 
       {/* Sub-tab 4: Model Inference Defaults */}
       {settingsSubTab === 'model-defaults' && <ModelDefaultsTab />}

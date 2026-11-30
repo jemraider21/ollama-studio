@@ -41,6 +41,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub struct StudioCore {
+    bundle_root: tempfile::TempDir,
     pub client: reqwest::Client,
     pub secrets: Arc<SecretStore>,
     pub config: Arc<ConfigStore>,
@@ -107,7 +108,18 @@ impl StudioCore {
             None,
         );
 
+        let cache = PathBuf::from(resolve_xdg_paths().cache_dir);
+        fs::create_dir_all(&cache)?;
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("harness-bundles-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let bundle_root = builder.tempdir_in(cache)?;
         Ok(Self {
+            bundle_root,
             client,
             secrets,
             config,
@@ -155,54 +167,39 @@ impl StudioCore {
 
     pub async fn materialize_harness_mcp_skills_bundle(
         &self,
-        project_id: &str,
+        harness_id: &str,
         project_dir: &str,
         include_secrets: bool,
-    ) -> HarnessMcpSkillsBundle {
+    ) -> Result<HarnessMcpSkillsBundle> {
         let mut bundle = HarnessMcpSkillsBundle::default();
-        let safe_project_id: String = project_id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-            .collect();
-        let bundle_dir = PathBuf::from(resolve_xdg_paths().cache_dir)
-            .join("harness-bundles")
-            .join(if safe_project_id.is_empty() {
-                "default"
-            } else {
-                &safe_project_id
-            });
-        let _ = fs::create_dir_all(&bundle_dir);
+        // Keep each launch's inputs stable until Studio exits, even when settings change.
+        let bundle_dir = tempfile::tempdir_in(self.bundle_root.path())?.keep();
 
         let bridge_url = if self.mcp.has_enabled_builtin_servers() {
-            self.mcp
-                .ensure_builtin_http_bridge(self.client.clone())
-                .await
-                .ok()
+            Some(self.mcp.ensure_builtin_http_bridge(self.client.clone()).await?)
         } else {
             None
         };
-        bundle.mcp_bridge_url = bridge_url.clone();
+        bundle.mcp_bridge_url = bridge_url.as_ref().map(|url| format!("{url}?workspace={}", urlencoding::encode(project_dir)));
 
-        if let Ok((count, mcp_json)) = self.mcp.export_mcp_json_for_harness(
-            bridge_url.as_deref(),
-            Some(project_dir),
-            include_secrets,
-        ) {
-            bundle.enabled_mcp_count = count;
-            if count > 0 {
-                let mcp_path = bundle_dir.join("mcp.json");
-                if fs::write(&mcp_path, &mcp_json).is_ok() {
-                    bundle.mcp_config_path = Some(mcp_path.to_string_lossy().to_string());
-                }
-                let oc_map = self.mcp.build_opencode_mcp_map(
-                    bridge_url.as_deref(),
-                    Some(project_dir),
-                    include_secrets,
-                );
-                if !oc_map.is_empty() {
-                    bundle.opencode_mcp_map = Some(oc_map);
-                }
+        let (count, mcp_json) = self.mcp.export_mcp_json_for_harness(
+            bridge_url.as_deref(), Some(project_dir), include_secrets,
+        )?;
+        bundle.enabled_mcp_count = count;
+        if count > 0 {
+            let mcp_path = bundle_dir.join("mcp.json");
+            if harness_id == "hermes" {
+                let config: serde_json::Value = serde_json::from_str(&mcp_json)?;
+                // JSON is valid YAML. Hermes deep-merges this process-local overlay
+                // with the normal profile, retaining its sessions and other settings.
+                let overlay = serde_json::json!({ "mcp_servers": config["mcpServers"] });
+                fs::write(bundle_dir.join("config.yaml"), serde_json::to_vec(&overlay)?)?;
             }
+            fs::write(&mcp_path, mcp_json)?;
+            bundle.mcp_config_path = Some(mcp_path.to_string_lossy().into_owned());
+            bundle.opencode_mcp_map = Some(self.mcp.build_opencode_mcp_map(
+                bridge_url.as_deref(), Some(project_dir), include_secrets,
+            ));
         }
 
         let enabled_skills: Vec<_> = self
@@ -215,44 +212,36 @@ impl StudioCore {
         if !enabled_skills.is_empty() {
             if let Some(prompt) = build_skills_prompt_section(&enabled_skills) {
                 let skills_file = bundle_dir.join("skills.md");
-                if fs::write(&skills_file, &prompt).is_ok() {
-                    bundle.skills_file_path = Some(skills_file.to_string_lossy().to_string());
-                }
+                fs::write(&skills_file, &prompt)?;
+                bundle.skills_file_path = Some(skills_file.to_string_lossy().into_owned());
                 bundle.skills_prompt = Some(prompt);
             }
             let skills_dir = bundle_dir.join("skills");
-            if fs::create_dir_all(&skills_dir).is_ok() {
-                for sk in &enabled_skills {
-                    let safe_id: String = sk
-                        .id
-                        .chars()
-                        .map(|c| {
-                            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                                c
-                            } else {
-                                '-'
-                            }
-                        })
-                        .collect();
-                    let sub = skills_dir.join(&safe_id);
-                    if fs::create_dir_all(&sub).is_ok() {
-                        let md = format!(
-                            "---\nname: {}\ndescription: {}\n---\n\n{}\n",
-                            sk.name, sk.description, sk.instructions
-                        );
-                        let _ = fs::write(sub.join("SKILL.md"), md);
-                    }
-                }
-                bundle.skills_dir_path = Some(skills_dir.to_string_lossy().to_string());
+            fs::create_dir_all(&skills_dir)?;
+            for sk in &enabled_skills {
+                let safe_id: String = sk.id.chars().map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') { c } else { '-' }
+                }).collect();
+                let sub = skills_dir.join(safe_id);
+                fs::create_dir_all(&sub)?;
+                let md = format!(
+                    "---\nname: {}\ndescription: {}\n---\n\n{}\n",
+                    serde_json::to_string(&sk.name)?,
+                    serde_json::to_string(&sk.description)?,
+                    sk.instructions,
+                );
+                fs::write(sub.join("SKILL.md"), md)?;
             }
+            bundle.skills_dir_path = Some(skills_dir.to_string_lossy().into_owned());
         }
 
-        bundle
+        Ok(bundle)
     }
 
     pub async fn resolve_harness_launch_context(
         &self,
         input: &LaunchHarnessPtyInput,
+        include_secrets: bool,
     ) -> Result<HarnessLaunchContext> {
         let project = self
             .projects
@@ -261,8 +250,8 @@ impl StudioCore {
 
         let proxy_status = self.proxy.get_status();
         let mcp_skills = self
-            .materialize_harness_mcp_skills_bundle(&project.id, &project.root_path, true)
-            .await;
+            .materialize_harness_mcp_skills_bundle(&input.harness_id, &project.root_path, include_secrets)
+            .await?;
 
         if let Some(suffix) = input.provider_id.strip_prefix("ollama-host:") {
             let host_id = input.host_id.as_deref().unwrap_or(suffix);

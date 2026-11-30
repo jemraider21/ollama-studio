@@ -512,10 +512,10 @@ export function McpSettingsTab() {
               Model Context Protocol (MCP) Servers
             </div>
             <p className="mt-0.5 text-[var(--text-secondary)]">
-              Enabled MCP tools work natively in <strong>Chat Playground</strong> and are
-              automatically passed into launched <strong>Agent Harnesses</strong> (Claude Code,
-              OpenCode, Aider, Hermes & Shell) via ephemeral config and the built-in localhost MCP
-              bridge.
+              Chat Playground, OpenCode, and Claude Code can call enabled tools directly. Hermes
+              uses a launch-specific configuration on unmanaged native Linux installations.
+              Shell, Aider, and custom harnesses receive the configuration path in
+              <code> OLLAMA_STUDIO_MCP_CONFIG</code>.
             </p>
           </div>
         </div>

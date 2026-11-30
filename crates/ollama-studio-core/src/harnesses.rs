@@ -531,9 +531,10 @@ pub fn build_opencode_config_object(ctx: &HarnessLaunchContext, existing_raw: Op
                 .and_then(|v| v.as_object())
                 .cloned()
                 .unwrap_or_default();
-            for (k, v) in mcp_map {
-                merged_mcp.insert(k.clone(), v.clone());
-            }
+            let mut servers = merged_mcp.remove("servers")
+                .and_then(|value| value.as_object().cloned()).unwrap_or_default();
+            servers.extend(mcp_map.clone());
+            merged_mcp.insert("servers".into(), Value::Object(servers));
             base_obj.insert("mcp".to_string(), Value::Object(merged_mcp));
         }
     }
@@ -650,6 +651,24 @@ pub fn build_harness_launch_spec(
         }
     }
 
+    if harness.id == "hermes" {
+        if hermes_provider == "custom" {
+            env.insert("CUSTOM_BASE_URL".into(), ctx.base_url.clone());
+        }
+        // Never displace an existing administrator-managed scope.
+        if std::env::var_os("HERMES_MANAGED_DIR").is_none()
+            && !Path::new("/etc/hermes").exists()
+            && !crate::env::is_running_in_flatpak()
+        {
+            if let Some(dir) = ctx.mcp_skills.mcp_config_path.as_deref().and_then(|p| Path::new(p).parent()) {
+                env.insert("HERMES_MANAGED_DIR".into(), dir.to_string_lossy().into_owned());
+            }
+        }
+        if let Some(prompt) = &ctx.mcp_skills.skills_prompt {
+            env.insert("HERMES_EPHEMERAL_SYSTEM_PROMPT".into(), prompt.clone());
+        }
+    }
+
     if harness.id == "hermes" && !ctx.model_id.trim().is_empty() && args.is_empty() {
         args.extend([
             "chat".to_string(),
@@ -731,7 +750,10 @@ pub fn mask_launch_env(env: &HashMap<String, String>) -> HashMap<String, String>
             || ku.contains("TOKEN")
             || ku.contains("SECRET")
             || ku.contains("PASSWORD");
-        if sensitive && v != "ollama" && v.len() > 6 {
+        if k == "OPENCODE_CONFIG_CONTENT" {
+            // Nested server environment variables and HTTP headers may contain credentials.
+            out.insert(k.clone(), "[generated OpenCode configuration]".into());
+        } else if sensitive && v != "ollama" && v.len() > 6 {
             let prefix: String = v.chars().take(4).collect();
             let suffix: String = v.chars().rev().take(3).collect::<String>().chars().rev().collect();
             out.insert(k.clone(), format!("{prefix}••••{suffix}"));
@@ -940,7 +962,10 @@ impl HarnessRegistry {
         } else {
             None
         };
-        let next_obj = build_opencode_config_object(ctx, current.as_deref());
+        // Project files outlive the bridge port and private files for this launch.
+        let mut project_ctx = ctx.clone();
+        project_ctx.mcp_skills = Default::default();
+        let next_obj = build_opencode_config_object(&project_ctx, current.as_deref());
         let next_content = format!("{}\n", serde_json::to_string_pretty(&next_obj)?);
         Ok(ProjectConfigPreview {
             harness_id: harness.id,
@@ -1335,6 +1360,7 @@ mod tests {
         assert!(oc_spec.env.contains_key("OPENCODE_CONFIG_CONTENT"));
 
         let h_spec = build_harness_launch_spec(hermes, &ctx);
+        assert_eq!(h_spec.env.get("CUSTOM_BASE_URL"), Some(&ctx.base_url));
         assert_eq!(
             h_spec.args,
             vec!["chat", "--provider", "custom", "--model", "gemma4:26b-64k"]
@@ -1365,7 +1391,7 @@ mod tests {
         let oc_with_mcp = build_harness_launch_spec(opencode, &ctx_with_bundle);
         let oc_cfg: Value =
             serde_json::from_str(oc_with_mcp.env.get("OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
-        assert!(oc_cfg.pointer("/mcp/ollama-studio-builtins/url").is_some());
+        assert!(oc_cfg.pointer("/mcp/servers/ollama-studio-builtins/url").is_some());
         assert_eq!(
             oc_cfg.pointer("/instructions/0").and_then(|v| v.as_str()),
             Some("/tmp/bundle/skills.md")

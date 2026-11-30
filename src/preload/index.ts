@@ -6,6 +6,12 @@ import type { PullJob } from '@shared/types/ollama';
 import type { ActivityStreamState, TrafficLogEntry } from '@shared/types/server';
 import type { RuntimeDownloadProgress } from '@shared/types/settings';
 
+// Phase 7 tool execution lives in the Tauri backend. The shared renderer also
+// requests the active lists at startup in the legacy Electron shell.
+const nativeAgentToolsRequired = async (): Promise<never> => {
+  throw new Error('Open the Tauri edition to manage MCP servers and agent skills.');
+};
+
 const api: OllamaStudioApi = {
   getRuntimeInfo: () => ipcRenderer.invoke('app:getRuntimeInfo'),
   getHardwareInfo: (refresh) => ipcRenderer.invoke('app:getHardwareInfo', refresh),
@@ -186,21 +192,18 @@ const api: OllamaStudioApi = {
     };
   },
 
-  listMcpServers: () => ipcRenderer.invoke('mcp:listServers'),
-  saveMcpServer: (input) => ipcRenderer.invoke('mcp:saveServer', input),
-  deleteMcpServer: (serverId) => ipcRenderer.invoke('mcp:deleteServer', serverId),
-  testMcpServer: (serverId) => ipcRenderer.invoke('mcp:testServer', serverId),
-  listMcpTools: (serverIds) => ipcRenderer.invoke('mcp:listTools', serverIds),
-  importMcpJson: (rawJson) => ipcRenderer.invoke('mcp:importJson', rawJson),
-  exportMcpJson: () => ipcRenderer.invoke('mcp:exportJson'),
-  resolveToolApproval: (callId, approved) =>
-    ipcRenderer.invoke('chat:resolveToolApproval', callId, approved),
-
-  listSkills: () => ipcRenderer.invoke('skills:list'),
-  saveSkill: (input) => ipcRenderer.invoke('skills:save', input),
-  deleteSkill: (skillId) => ipcRenderer.invoke('skills:delete', skillId),
-  importSkillMarkdown: (rawMarkdown, sourcePath) =>
-    ipcRenderer.invoke('skills:importMarkdown', rawMarkdown, sourcePath)
+  listMcpServers: async () => [],
+  saveMcpServer: nativeAgentToolsRequired,
+  deleteMcpServer: nativeAgentToolsRequired,
+  testMcpServer: nativeAgentToolsRequired,
+  listMcpTools: async () => [],
+  importMcpJson: nativeAgentToolsRequired,
+  exportMcpJson: nativeAgentToolsRequired,
+  resolveToolApproval: nativeAgentToolsRequired,
+  listSkills: async () => [],
+  saveSkill: nativeAgentToolsRequired,
+  deleteSkill: nativeAgentToolsRequired,
+  importSkillMarkdown: nativeAgentToolsRequired
 };
 
 contextBridge.exposeInMainWorld('ollamaStudio', api);
