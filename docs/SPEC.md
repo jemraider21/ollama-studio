@@ -1,6 +1,6 @@
 # Ollama Studio — Software Specification
 
-> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–11 planned)  
+> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–12 planned)  
 > **License:** GPL-3.0  
 > **Target Platform:** Linux (Flatpak-first — `io.github.jemraider21.OllamaStudio`, Electron desktop application)  
 > **Stack:** Electron · React · TypeScript · Vite · Tailwind CSS · SQLite · xterm.js / node-pty  
@@ -301,26 +301,30 @@ ollama-studio/
   - **Agent Skills Manager**: Create, import (`SKILL.md` / Markdown skill folders), and toggle modular skills that inject specialized instructions, workflows, and tool usage guidance into conversations.
   - **Built-in Default Capabilities & Starter Skills**: Ship ready-to-enable defaults so models immediately gain practical superpowers out of the box — including **Web Search & URL Fetch** (Internet access), **Workspace Filesystem Reader**, **Git Status/Diff Inspector**, and curated starter skills (research, code review, summarization, structured extraction).
   - **Native Tool Calling & Approval UX in Chat (and Harness Sharing)**: Execute MCP tool calls natively during Chat Playground streaming with collapsible tool-call/result cards, configurable approval gates for write/mutating tools, per-session MCP/skill toggles, and optional export/sync of configured MCP servers to agent harnesses.
-- **Phase 7 — Linux Desktop UX & Live Hardware Telemetry**
+- **Phase 7 — Smart Model Library (Groupings & Capability Tags) & Full `ollama launch` Harness Suite**
+  - **My Models Groupings (LM Studio–Style)**: Categorize downloaded models by role/architecture — **LLM**, **Vision / Multimodal (VLM)**, **Reasoning / Thinking**, **Text Embedding**, **Reranker / Decision**, and **Drafter / Speculative** — with view toggles to group by Model Type, Model Family (`qwen`, `gemma`, `llama`, `deepseek`, etc.), or Flat List.
+  - **Capability Badges & Multi-Facet Filters**: Automatically inspect `/api/show` capabilities and metadata to display inline tags (`Vision`, `Tools`, `Thinking`, `Reasoning`, `Embedding`, `Code`, `Completion`, `Tuned Variant`) on every model in **My Models**, paired with multi-select filter pills (capability tags, Loaded Only, Fits in VRAM, Tuned Variants).
+  - **Full `ollama launch` Harness Coverage**: Expand the built-in harness registry beyond OpenCode, Hermes Agent, Aider, and Claude Code to support all harnesses offered by `ollama launch` — including **Codex CLI (`codex`)**, **OpenClaw (`openclaw`)**, **DeepSeek Harness (`dsh`)**, **Factory Droid (`droid`)**, **Pi / Oh My Pi (`pi` / `omp`)**, **Cline CLI (`cline`)**, and **Goose (`goose`)** — each with dedicated ephemeral launch environment variables, CLI argument templates, binary health detection, and install hints (plus an optional direct `ollama launch <tool> --model <tag>` passthrough mode).
+- **Phase 8 — Linux Desktop UX & Live Hardware Telemetry**
   - **Command Palette (`Ctrl+K`)**: Instant keyboard launcher to load/unload models, switch tabs/projects/chats, toggle proxy/daemon, or switch themes.
   - **System Tray & Minimize-to-Tray**: Background tray icon with quick actions (loaded models list, Unload All, Start/Stop Daemon, Open Studio, Quit).
   - **Live GPU Telemetry & VRAM Graphs**: Real-time sparklines for GPU utilization, VRAM consumption, temperature, and power draw (`nvidia-smi` / `rocm-smi` / `/sys/class/drm`) in Server & Proxy and the status bar.
   - **Settings Profile Export / Import**: Backup and restore appearance themes, model defaults, MCP/skill definitions, custom harnesses, hosts, and daemon configuration as a portable JSON profile (excluding encrypted secrets).
-- **Phase 8 — Ollama-Native Power Tools & Modelfile Studio**
+- **Phase 9 — Ollama-Native Power Tools & Modelfile Studio**
   - **Visual Modelfile Editor & Builder**: Inspect and edit any installed model's Modelfile (`SYSTEM`, `TEMPLATE`, `PARAMETER`, `ADAPTER` LoRAs) with live `/api/create` build progress.
   - **Local GGUF / Safetensors Importer**: Drag-and-drop local `.gguf` files directly into Ollama without manual CLI Modelfile authoring.
   - **One-Click Apply to `ollama.service`**: Write `/etc/systemd/system/ollama.service.d/override.conf`, run `systemctl daemon-reload`, and restart `ollama.service` in a single PolicyKit-authenticated action.
   - **Model Disk & Cache Manager**: Inspect `OLLAMA_MODELS` blob storage usage, identify orphaned/duplicate layers, and assist with migrating model storage directories.
-- **Phase 9 — Chat Evaluation, Local RAG & Prompt Library**
+- **Phase 10 — Chat Evaluation, Local RAG & Prompt Library**
   - **Side-by-Side Model Compare ("Arena" Mode)**: Send a single prompt to two models simultaneously to compare output quality, TTFT, and tok/s side by side.
   - **Built-in Model Benchmark Suite**: Standardized local benchmarks (coding, reasoning, JSON adherence, long-context recall) with saved hardware leaderboards.
   - **Local RAG / Document & Folder Chat**: Attach PDFs, Markdown, or local code folders indexed with Ollama `/api/embed` (`nomic-embed-text`, `bge-m3`, etc.) and local SQLite vector search.
   - **Prompt & Persona Library**: Reusable system prompts and prompt templates shared across Chat Playground and Modelfile Studio.
-- **Phase 10 — Packaging, Distribution & Automated Linux Releases**
+- **Phase 11 — Packaging, Distribution & Automated Linux Releases**
   - Finalize and verify the **Flatpak** bundle (`io.github.jemraider21.OllamaStudio`), custom application icon, `.desktop` file, and AppStream metadata.
   - Add native Linux distribution targets (**AppImage**, **`.deb`**, **`.rpm`**, **`.tar.gz`**) via `electron-builder`.
   - Set up automated GitHub Actions CI/CD release workflows and Flathub submission readiness.
-- **Phase 11 — Rust-Based Native Implementation**
+- **Phase 12 — Rust-Based Native Implementation**
   - **Rust Backend Core (`ollama-studio-core`)**: Rewrite Main Process subsystems in Rust — async Ollama/Cloud streaming engine (`reqwest`/`tokio`), inspecting HTTP proxy (`axum`/`hyper`), SQLite persistence (`rusqlite`/`sqlx`), MCP/skills runtime, embedded PTY harness manager (`portable-pty` + `flatpak-spawn --host` bridge), Linux hardware/GPU telemetry, `systemd`/PolicyKit daemon control, and Secret Service keyring storage.
   - **Desktop Shell Migration**: Transition away from Electron to **Tauri v2** (reusing the React + TypeScript + Tailwind frontend with dramatically lower RAM usage and smaller bundles) or a fully native GPU-accelerated Rust UI (e.g., **GPUI**, **Iced**, or **Slint**).
   - **Seamless Upgrade Path**: Maintain 100% compatibility with existing XDG config files, SQLite chat/project databases, custom themes, MCP/skills configs, and the `io.github.jemraider21.OllamaStudio` Flatpak ID.
