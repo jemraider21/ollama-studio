@@ -2,16 +2,27 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** v1.0.0 Complete (Phases 0–4 implemented) — see [docs/SPEC.md](docs/SPEC.md) for the full specification and architecture.
+> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–10 planned) — see [docs/SPEC.md](docs/SPEC.md) for the full specification, architecture, and roadmap.
 
-## Key Features (v1.0.0)
+## Key Features (Phases 0–5)
 
-- **Zero-Import Ollama Integration:** Automatically discovers and interacts with your existing Ollama installation and already-installed models (`/api/tags`, `/api/show`, `/api/ps`), plus supports remote Ollama hosts.
-- **Pluggable Model Discovery & Cloud AI Providers:** Search and pull from **Ollama Library (`ollama.com`)** and **Hugging Face (`hf.co` GGUF)** out of the box, with extensible support for custom registries, OpenAI-compatible endpoints, and Cloud AI API keys (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**) encrypted via `safeStorage`.
-- **Unified Model Selection:** Use any local Ollama, remote Ollama, or Cloud AI model anywhere across the Chat Playground and Agent Harnesses.
-- **Harness-Agnostic Agent Workspace:** Bionic-style **Code** and **Work** project workspaces supporting **OpenCode**, **Hermes**, and custom CLI harnesses via a hybrid embedded PTY terminal + structured protocol UI, with ephemeral env/flag injection by default and opt-in project config sync.
-- **Local Server & Traffic Inspector:** Monitor local/remote Ollama hosts and inspect live `/api/*` and `/v1/*` requests through an optional local proxy.
-- **First-Class Flatpak Support:** Packaged as `io.github.jemraider21.OllamaStudio` with automatic `flatpak-spawn --host` bridging for host CLI harnesses.
+- **Zero-Import Ollama Integration:** Automatically discovers and interacts with your existing Ollama installation and already-installed models (`/api/tags`, `/api/show`, `/api/ps`), plus supports remote Ollama hosts and quick Load/Unload controls across the app.
+- **Pluggable Model Discovery & Cloud AI Providers:** Search and pull from **Ollama Library (`ollama.com`)** and **Hugging Face (`hf.co` GGUF)** with hardware VRAM/RAM fit badges, plus custom registries, OpenAI-compatible endpoints, and Cloud AI API keys (**OpenAI**, **Anthropic**, **Google Gemini**, **OpenRouter**) encrypted via `safeStorage`.
+- **Unified Model Selection & Loaded Models:** Pick any loaded, installed local Ollama, remote Ollama, or Cloud AI model anywhere across the Chat Playground and Projects & Harnesses.
+- **Chat Playground:** SQLite-backed multi-session chat with conversation branching, collapsible thinking/reasoning blocks, multimodal/file attachments, tok/s & TTFT telemetry, and Markdown/JSON export.
+- **Projects & Harnesses Workspace:** Bionic-style **Code** and **Work** project workspaces supporting **OpenCode**, **Hermes**, **Claude Code**, **Codex**, **Aider**, and custom CLI harnesses with embedded `xterm.js` + `node-pty` terminals, drag-and-drop recursive split panes, clipboard copy/paste, ephemeral env/flag injection, and opt-in project config sync.
+- **Server & Proxy, Model Tuning & Developer Activity Console:** Dedicated **Loaded Models & Tuning** workspace (per-model `num_ctx`, KV/temp tuning, and saving tuned variants), inspecting `/api/*` + `/v1/*` HTTP proxy, LM Studio–style `[DEBUG]`/`[INFO]`/`[OK]`/`[WARN]`/`[ERROR]` Activity Console with expandable JSON payloads and `journalctl -u ollama` tailing, plus **Local Daemon & Tuning** (`systemd` boot enable/disable & service controls, Studio-managed auto-start/quit lifecycle, `OLLAMA_GPU_OVERHEAD`, `OLLAMA_SCHED_SPREAD`, `OLLAMA_LOAD_TIMEOUT`, `OLLAMA_MAX_QUEUE`, `OLLAMA_KEEP_ALIVE`, and `override.conf` export).
+- **Application Settings, Appearance Studio & Ollama Runtime Manager:** 16 balanced Dark/Light color themes + live Custom Theme Editor (with JSON import/export), UI & monospace font controls, global UI Element Scaling (`85%`–`140%` + `Ctrl +/-/0`), corner radius presets & slider, 4-way navigation bar placement, Chat/Model Defaults/Developer settings, and built-in GitHub Ollama Linux runtime downloader (Standard & ROCm).
+- **First-Class Flatpak Support:** Packaged as `io.github.jemraider21.OllamaStudio` with automatic `flatpak-spawn --host` bridging for host CLI harnesses and `systemd` checks.
+
+## Roadmap
+
+- **Phases 0–5 (Completed):** Bootstrap (`phase-0`), Library & Discovery (`phase-1`), Chat Playground (`phase-2`), Projects & Harnesses (`phase-3`), Server/Proxy, Tiling Panes & Activity Console (`phase-4` / `v1.0.0`), and Settings, Appearance Studio, Runtime Manager & Daemon Tuning (`phase-5`).
+- **Phase 6 (Planned) — Linux Desktop UX & Telemetry Polish:** Command Palette (`Ctrl+K`), System Tray & Minimize-to-Tray, Live GPU/VRAM/Thermal sparkline graphs, and Settings Profile Export/Import.
+- **Phase 7 (Planned) — Ollama-Native Power Tools & Modelfile Studio:** Visual Modelfile Editor & Builder, drag-and-drop local `.gguf` importer, one-click PolicyKit `override.conf` apply to `ollama.service`, and Model Disk/Blob Cache Manager.
+- **Phase 8 (Planned) — Chat Evaluation, Local RAG & Native MCP:** Side-by-Side Model Compare ("Arena"), Built-in Benchmark Suite, Local RAG Document/Folder Chat via `/api/embed`, Native MCP Server Tool Calling in Chat, and Reusable Prompt/Persona Library.
+- **Phase 9 (Planned) — Packaging & Release Pipeline:** End-to-end Flatpak verification, AppImage / `.deb` / `.rpm` Linux packages, desktop icon & AppStream polish, and automated GitHub Actions releases.
+- **Phase 10 (Planned) — Rust-Based Native Implementation:** Port the backend core (Ollama client, inspecting proxy, SQLite store, PTY harness manager, GPU telemetry, keyring secrets) to Rust and transition the desktop shell (Tauri v2 or native Rust UI) for minimal memory footprint, faster startup, and smaller Linux/Flatpak bundles while maintaining full XDG/SQLite compatibility.
 
 ## Development
 

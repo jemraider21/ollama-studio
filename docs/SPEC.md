@@ -1,6 +1,6 @@
 # Ollama Studio — Software Specification
 
-> **Status:** v1.0 (Approved Baseline)  
+> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–10 planned)  
 > **License:** GPL-3.0  
 > **Target Platform:** Linux (Flatpak-first — `io.github.jemraider21.OllamaStudio`, Electron desktop application)  
 > **Stack:** Electron · React · TypeScript · Vite · Tailwind CSS · SQLite · xterm.js / node-pty  
@@ -50,8 +50,8 @@ Running an Electron app inside a Flatpak sandbox while interacting with host-lev
 
 ### 2.3 UI Layout & Visual Design
 
-- **Desktop-First Aesthetic:** Dense, high-contrast developer interface inspired by LM Studio, featuring a **left icon rail** (Discover, Library, Chat, Harnesses, Server/Inspector, Settings), **collapsible sidebars** (session/project lists on the left, model/inference parameters on the right), and a persistent **bottom status bar** (active host/provider, loaded model, VRAM/RAM indicator, proxy status).
-- **Theming:** Dark mode by default with a first-class **dark / light theme toggle** (and optional system preference sync).
+- **Desktop-First Aesthetic:** Dense, high-contrast developer interface inspired by LM Studio, featuring a **customizable navigation rail** (dockable on the left, right, top, or bottom edge for Discover, Library, Chat, Projects & Harnesses, Server & Proxy, and Settings), **collapsible sidebars** (session/project lists on the left, model/inference parameters on the right), and a toggleable **bottom status bar** (active host/provider, loaded model, VRAM/RAM indicator, proxy status).
+- **Appearance Studio & Theming:** Ships with **16 balanced built-in themes** (8 Dark + 8 Light), a live **Custom Theme Editor** (with JSON import/export), UI & monospace font selection, **global UI element scaling** (`85%`–`140%` via Electron zoom factor + `Ctrl +/-/0`), workspace density, and **corner radius controls** (Square, Slightly Rounded, Rounded, or Custom `0–20px` slider).
 
 ---
 
@@ -278,18 +278,48 @@ ollama-studio/
 
 ## 6. Development Roadmap
 
-- **Phase 0 — Project Bootstrap & GitHub Setup**
-  - Initialize git repo, push to public GitHub repo (`ollama-studio`), scaffold Electron + React + TypeScript (`electron-vite`), configure linting/testing, and add initial Flatpak manifest skeleton.
-- **Phase 1 — Ollama Core, Library & Model Discovery**
-  - Host connection manager, local model library (`tags`, `show`, `ps`, unload/delete), VRAM/RAM fit estimator, pull queue, and built-in Ollama Library + Hugging Face GGUF providers + custom provider framework.
-- **Phase 2 — Chat Playground**
-  - SQLite persistence, multi-session UI, streaming markdown/thinking blocks, parameter controls, vision/file attachments, and tok/s telemetry.
-- **Phase 3 — Agent Harness Workspace (Hybrid)**
-  - Code & Work project workspaces, Harness Adapter registry, built-in OpenCode & Hermes adapters, custom CLI harness builder, embedded `xterm.js` + `node-pty` with Flatpak `flatpak-spawn --host` bridge.
-- **Phase 4 — Server Inspector, Structured Harness UI & Flatpak Release**
-  - Local inspecting HTTP proxy + live traffic UI, structured protocol view for capable harnesses (e.g., OpenCode HTTP/ACP), Flatpak build verification, and v1.0.0 release.
-- **Post-v1.0 (v1.1+)**
-  - Visual Modelfile Studio, live GPU utilization graphs, MCP server manager, and optional macOS/Windows builds.
+### Completed Phases
+- **Phase 0 — Project Bootstrap & GitHub Setup (`phase-0`)**
+  - Initialized git repo, pushed to public GitHub repo (`ollama-studio`), scaffolded Electron + React + TypeScript (`electron-vite`), configured TypeScript/Vitest, and added the Flatpak manifest skeleton.
+- **Phase 1 — Ollama Core, Library & Model Discovery (`phase-1`)**
+  - Host connection manager, local model library (`tags`, `show`, `ps`, load/unload/delete/copy), VRAM/RAM fit estimator, pull queue, built-in Ollama Library + Hugging Face GGUF providers, and Cloud AI / custom provider framework with `safeStorage` encryption.
+- **Phase 2 — Chat Playground (`phase-2`)**
+  - SQLite persistence, multi-session UI with conversation branching, streaming Markdown/LaTeX/thinking blocks, inference parameter controls, vision/file attachments, and tok/s + TTFT telemetry.
+- **Phase 3 — Projects & Harnesses Workspace (`phase-3`)**
+  - Code & Work project workspaces, Harness Adapter registry (OpenCode, Hermes, Claude Code, Codex, Aider, custom CLI harness builder), embedded `xterm.js` + `node-pty` with Flatpak `flatpak-spawn --host` bridge, ephemeral env/flag injection, and opt-in project config sync.
+- **Phase 4 — Server & Proxy, Loaded Model Tuning, Developer Activity Console & Recursive Tiling Panes (`phase-4` / `v1.0.0`)**
+  - Dedicated **Loaded Models & Tuning** section (per-model tuning, default-value resolution, saving tuned variants, collapsible sections/pills), local inspecting HTTP proxy (`/api/*` + `/v1/*`) + live traffic inspector, LM Studio–style Developer Activity Console (`[DEBUG]`/`[INFO]`/`[OK]`/`[WARN]`/`[ERROR]` with expandable JSON payloads & `journalctl -u ollama` tailing), and drag-and-drop recursive binary split panes with clipboard copy/paste in Projects & Harnesses.
+- **Phase 5 — Application Settings, Appearance Studio, Ollama Runtime Manager & Linux Daemon Controls (`phase-5`)**
+  - Comprehensive Settings suite (**General**, **Appearance & Themes**, **Chat**, **Model Defaults**, **Ollama Runtime**, **Providers & API Keys**, **Ollama Hosts**, **Developer**, **Hardware & Environment**).
+  - Appearance Studio with 16 balanced Dark/Light themes, live Custom Theme Editor + JSON import/export, UI/mono font pickers, 4-way navigation bar placement, corner radius presets & slider, and global UI element scaling (`85%`–`140%` + `Ctrl +/-/0`).
+  - Built-in Linux Ollama Runtime Manager (download, extract, switch, and uninstall official Standard & ROCm releases from GitHub).
+  - Expanded **Local Daemon & Tuning**: Linux `systemd` (`ollama.service`) boot enable/disable & start/stop/restart controls via PolicyKit, Studio-managed auto-start/quit lifecycle toggles, power-user Ollama server tuning (`OLLAMA_GPU_OVERHEAD`, `OLLAMA_SCHED_SPREAD`, `OLLAMA_MAX_QUEUE`, `OLLAMA_LOAD_TIMEOUT`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_NOHISTORY`), and a collapsible `systemd` `override.conf` generator.
+
+### Planned Phases
+- **Phase 6 — Linux Desktop UX & Live Hardware Telemetry**
+  - **Command Palette (`Ctrl+K`)**: Instant keyboard launcher to load/unload models, switch tabs/projects/chats, toggle proxy/daemon, or switch themes.
+  - **System Tray & Minimize-to-Tray**: Background tray icon with quick actions (loaded models list, Unload All, Start/Stop Daemon, Open Studio, Quit).
+  - **Live GPU Telemetry & VRAM Graphs**: Real-time sparklines for GPU utilization, VRAM consumption, temperature, and power draw (`nvidia-smi` / `rocm-smi` / `/sys/class/drm`) in Server & Proxy and the status bar.
+  - **Settings Profile Export / Import**: Backup and restore appearance themes, model defaults, custom harnesses, hosts, and daemon configuration as a portable JSON profile (excluding encrypted secrets).
+- **Phase 7 — Ollama-Native Power Tools & Modelfile Studio**
+  - **Visual Modelfile Editor & Builder**: Inspect and edit any installed model's Modelfile (`SYSTEM`, `TEMPLATE`, `PARAMETER`, `ADAPTER` LoRAs) with live `/api/create` build progress.
+  - **Local GGUF / Safetensors Importer**: Drag-and-drop local `.gguf` files directly into Ollama without manual CLI Modelfile authoring.
+  - **One-Click Apply to `ollama.service`**: Write `/etc/systemd/system/ollama.service.d/override.conf`, run `systemctl daemon-reload`, and restart `ollama.service` in a single PolicyKit-authenticated action.
+  - **Model Disk & Cache Manager**: Inspect `OLLAMA_MODELS` blob storage usage, identify orphaned/duplicate layers, and assist with migrating model storage directories.
+- **Phase 8 — Chat Evaluation, Local RAG & Native MCP Tool Calling**
+  - **Side-by-Side Model Compare ("Arena" Mode)**: Send a single prompt to two models simultaneously to compare output quality, TTFT, and tok/s side by side.
+  - **Built-in Model Benchmark Suite**: Standardized local benchmarks (coding, reasoning, JSON adherence, long-context recall) with saved hardware leaderboards.
+  - **Local RAG / Document & Folder Chat**: Attach PDFs, Markdown, or local code folders indexed with Ollama `/api/embed` (`nomic-embed-text`, `bge-m3`, etc.) and local SQLite vector search.
+  - **Native MCP Server Manager & Tool Calling in Chat**: Connect local MCP servers (filesystem, web search, git, SQLite) directly inside Chat Playground.
+  - **Prompt & Persona Library**: Reusable system prompts and prompt templates shared across Chat Playground and Modelfile Studio.
+- **Phase 9 — Packaging, Distribution & Automated Linux Releases**
+  - Finalize and verify the **Flatpak** bundle (`io.github.jemraider21.OllamaStudio`), custom application icon, `.desktop` file, and AppStream metadata.
+  - Add native Linux distribution targets (**AppImage**, **`.deb`**, **`.rpm`**, **`.tar.gz`**) via `electron-builder`.
+  - Set up automated GitHub Actions CI/CD release workflows and Flathub submission readiness.
+- **Phase 10 — Rust-Based Native Implementation**
+  - **Rust Backend Core (`ollama-studio-core`)**: Rewrite Main Process subsystems in Rust — async Ollama/Cloud streaming engine (`reqwest`/`tokio`), inspecting HTTP proxy (`axum`/`hyper`), SQLite persistence (`rusqlite`/`sqlx`), embedded PTY harness manager (`portable-pty` + `flatpak-spawn --host` bridge), Linux hardware/GPU telemetry, `systemd`/PolicyKit daemon control, and Secret Service keyring storage.
+  - **Desktop Shell Migration**: Transition away from Electron to **Tauri v2** (reusing the React + TypeScript + Tailwind frontend with dramatically lower RAM usage and smaller bundles) or a fully native GPU-accelerated Rust UI (e.g., **GPUI**, **Iced**, or **Slint**).
+  - **Seamless Upgrade Path**: Maintain 100% compatibility with existing XDG config files, SQLite chat/project databases, custom themes, and the `io.github.jemraider21.OllamaStudio` Flatpak ID.
 
 ---
 
@@ -299,7 +329,7 @@ ollama-studio/
 | :--- | :--- |
 | **License** | GNU General Public License v3.0 (`GPL-3.0`) |
 | **Flatpak App ID** | `io.github.jemraider21.OllamaStudio` |
-| **UI Aesthetic** | Dark, dense LM Studio–style layout (left icon rail, collapsible sidebars, bottom status bar) with dark/light theme toggle |
+| **UI Aesthetic** | Dense LM Studio–style developer layout (4-way dockable navigation rail, collapsible sidebars, toggleable status bar) with 16 built-in dark/light themes, custom theme editor, corner radius controls, and global UI scaling |
 | **Model Providers** | Ollama Library + Hugging Face GGUF built-in; extensible to custom OCI registries, OpenAI-compatible servers, and Cloud AI APIs (OpenAI, Anthropic, Google Gemini, OpenRouter) with `safeStorage`-encrypted keys |
 | **Unified Model Selection** | All configured local, remote Ollama, and Cloud AI models are selectable anywhere (Chat Playground & Agent Harnesses) |
 | **Harness Configuration** | Ephemeral env var / CLI flag injection by default, plus opt-in "Write to Project Config" with preview |
