@@ -119,6 +119,7 @@ export interface RemoteOllamaReleaseAsset {
   flavor: 'standard' | 'rocm' | 'arm64' | 'jetpack';
   flavorLabel: string;
   arch: string;
+  baseArchive?: { assetName: string; downloadUrl: string; sizeBytes: number };
   assetName: string;
   downloadUrl: string;
   sizeBytes: number;

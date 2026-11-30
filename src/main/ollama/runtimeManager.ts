@@ -1,9 +1,12 @@
 import { execFile } from 'child_process';
+import { randomUUID } from 'crypto';
 import {
   chmodSync,
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
+  renameSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -12,6 +15,7 @@ import {
 } from 'fs';
 import { join, resolve } from 'path';
 import { promisify } from 'util';
+import { pipeline } from 'stream/promises';
 import type {
   InstalledOllamaRuntime,
   RemoteOllamaReleaseAsset,
@@ -145,6 +149,13 @@ export function parseGitHubOllamaReleases(
       }
     }
 
+    const base = bestByFlavor.get('standard')?.item;
+    const rocm = bestByFlavor.get('rocm')?.item;
+    if (rocm && base) {
+      rocm.baseArchive = {
+        assetName: base.assetName, downloadUrl: base.downloadUrl, sizeBytes: base.sizeBytes
+      };
+    }
     for (const { item } of bestByFlavor.values()) {
       results.push(item);
     }
@@ -320,7 +331,6 @@ export class OllamaRuntimeManager {
     const controller = this.activeDownloads.get(id);
     if (controller) {
       controller.abort();
-      this.activeDownloads.delete(id);
     }
   }
 
@@ -334,7 +344,13 @@ export class OllamaRuntimeManager {
     mkdirSync(this.runtimesDir, { recursive: true });
     mkdirSync(this.cacheDir, { recursive: true });
 
-    const archivePath = join(this.cacheDir, asset.assetName);
+    const staging = mkdtempSync(join(this.runtimesDir, '.install-'));
+    const extracted = join(staging, 'extracted');
+    const archivePath = join(this.cacheDir, `${asset.id}-${randomUUID()}.download`);
+    const backup = join(staging, 'previous');
+    const archives = asset.baseArchive ? [asset.baseArchive, asset] : [asset];
+    const totalBytes = archives.reduce((sum, archive) => sum + archive.sizeBytes, 0);
+    let downloadedBytes = 0;
     const targetDir = join(this.runtimesDir, asset.id);
     const controller = new AbortController();
     this.activeDownloads.set(asset.id, controller);
@@ -347,82 +363,54 @@ export class OllamaRuntimeManager {
         status: 'downloading',
         statusText: 'Starting download...',
         downloadedBytes: 0,
-        totalBytes: asset.sizeBytes,
+        totalBytes,
         percent: 0,
         ...patch
       });
     };
 
     try {
-      emit({ status: 'downloading', statusText: `Downloading ${asset.assetName}...` });
-
-      const response = await fetch(asset.downloadUrl, {
-        headers: { 'User-Agent': 'Ollama-Studio/1.0' },
-        signal: controller.signal
-      });
-      if (!response.ok || !response.body) {
-        throw new Error(`Download failed with HTTP ${response.status}`);
-      }
-
-      const contentLength = Number(response.headers.get('content-length') ?? 0);
-      const totalBytes = contentLength > 0 ? contentLength : asset.sizeBytes;
-      let downloadedBytes = 0;
-      let lastEmitMs = 0;
-
-      const writer = createWriteStream(archivePath);
-      const reader = response.body.getReader();
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          downloadedBytes += value.byteLength;
-          writer.write(Buffer.from(value));
-          const now = Date.now();
-          if (now - lastEmitMs > 180) {
-            lastEmitMs = now;
-            const pct =
-              totalBytes > 0
-                ? Math.min(90, Math.round((downloadedBytes / totalBytes) * 90))
-                : 0;
-            emit({
-              status: 'downloading',
-              statusText: `Downloading ${asset.assetName}...`,
-              downloadedBytes,
-              totalBytes,
-              percent: pct
-            });
+      mkdirSync(extracted);
+      for (const archive of archives) {
+        const progress = () => totalBytes ? Math.min(90, Math.round(downloadedBytes * 90 / totalBytes)) : 0;
+        const statusText = `Downloading ${archive.assetName}...`;
+        emit({ statusText, downloadedBytes, percent: progress() });
+        const response = await fetch(archive.downloadUrl, {
+          headers: { 'User-Agent': 'Ollama-Studio/1.0' },
+          signal: controller.signal
+        });
+        if (!response.ok || !response.body) throw new Error(`Download failed with HTTP ${response.status}`);
+        const reader = response.body.getReader();
+        let lastEmitMs = 0;
+        async function* chunks() {
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) return;
+              downloadedBytes += value.byteLength;
+              if (Date.now() - lastEmitMs > 180) {
+                lastEmitMs = Date.now();
+                emit({ statusText, downloadedBytes, percent: progress() });
+              }
+              yield value;
+            }
+          } finally {
+            reader.releaseLock();
           }
         }
-      } finally {
-        await new Promise<void>((res, rej) => {
-          writer.end(() => res());
-          writer.on('error', rej);
+        await pipeline(chunks(), createWriteStream(archivePath), { signal: controller.signal });
+        emit({
+          status: 'extracting', statusText: `Extracting ${archive.assetName}...`,
+          downloadedBytes, percent: archive === asset ? 93 : progress()
+        });
+        const flags = archive.assetName.toLowerCase().endsWith('.tar.zst') ? ['--zstd', '-xf'] : ['-xzf'];
+        await execFileAsync('tar', [...flags, archivePath, '-C', extracted], {
+          timeout: 180_000, signal: controller.signal
         });
       }
 
-      emit({
-        status: 'extracting',
-        statusText: `Extracting ${asset.assetName}...`,
-        downloadedBytes,
-        totalBytes,
-        percent: 93
-      });
-
-      if (existsSync(targetDir)) {
-        rmSync(targetDir, { recursive: true, force: true });
-      }
-      mkdirSync(targetDir, { recursive: true });
-
-      const isZst = asset.assetName.toLowerCase().endsWith('.tar.zst');
-      const tarArgs = isZst
-        ? ['--zstd', '-xf', archivePath, '-C', targetDir]
-        : ['-xzf', archivePath, '-C', targetDir];
-
-      await execFileAsync('tar', tarArgs, { timeout: 180_000 });
-
-      const binCandidate1 = join(targetDir, 'bin', 'ollama');
-      const binCandidate2 = join(targetDir, 'ollama');
+      const binCandidate1 = join(extracted, 'bin', 'ollama');
+      const binCandidate2 = join(extracted, 'ollama');
       const binaryPath = existsSync(binCandidate1)
         ? binCandidate1
         : existsSync(binCandidate2)
@@ -438,7 +426,7 @@ export class OllamaRuntimeManager {
       chmodSync(binaryPath, 0o755);
 
       const libCandidate = join(targetDir, 'lib', 'ollama');
-      const libDir = existsSync(libCandidate) ? libCandidate : null;
+      const libDir = existsSync(join(extracted, 'lib', 'ollama')) ? libCandidate : null;
 
       const installed: InstalledOllamaRuntime = {
         id: asset.id,
@@ -446,22 +434,25 @@ export class OllamaRuntimeManager {
         version: asset.version,
         flavor: asset.flavor,
         arch: asset.arch,
-        binaryPath,
+        binaryPath: join(targetDir, binaryPath === binCandidate1 ? 'bin/ollama' : 'ollama'),
         libDir,
-        sizeBytes: directorySizeBytes(targetDir),
+        sizeBytes: directorySizeBytes(extracted),
         installedAt: new Date().toISOString(),
         isSystem: false
       };
 
       writeFileSync(
-        join(targetDir, 'meta.json'),
+        join(extracted, 'meta.json'),
         JSON.stringify(installed, null, 2),
         'utf-8'
       );
 
-      // Remove temporary download archive to reclaim space
-      if (existsSync(archivePath)) {
-        rmSync(archivePath, { force: true });
+      if (existsSync(targetDir)) renameSync(targetDir, backup);
+      try {
+        renameSync(extracted, targetDir);
+      } catch (error) {
+        if (existsSync(backup)) renameSync(backup, targetDir);
+        throw error;
       }
 
       emit({
@@ -474,9 +465,6 @@ export class OllamaRuntimeManager {
 
       return installed;
     } catch (err) {
-      if (existsSync(archivePath)) {
-        rmSync(archivePath, { force: true });
-      }
       if (controller.signal.aborted) {
         emit({
           status: 'cancelled',
@@ -493,6 +481,10 @@ export class OllamaRuntimeManager {
       });
       throw err;
     } finally {
+      rmSync(archivePath, { force: true });
+      if (!existsSync(backup) || existsSync(targetDir)) {
+        rmSync(staging, { recursive: true, force: true });
+      }
       this.activeDownloads.delete(asset.id);
     }
   }

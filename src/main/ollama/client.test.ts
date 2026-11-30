@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   inferModelSource,
+  loadOllamaModelDefault,
   normalizeHostUrl,
   parseNumCtxFromParameters,
   parseShowModelResponse,
@@ -11,6 +12,21 @@ describe('ollama client helpers', () => {
   it('normalizes host URLs and strips trailing slashes', () => {
     expect(normalizeHostUrl()).toBe('http://127.0.0.1:11434');
     expect(normalizeHostUrl('http://192.168.1.50:11434///')).toBe('http://192.168.1.50:11434');
+  });
+
+  it('waits for the model load response body and surfaces a late daemon error', async () => {
+    const response = new TransformStream<Uint8Array, Uint8Array>();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(response.readable));
+    try {
+      const load = loadOllamaModelDefault('qa');
+      const result = expect(load).rejects.toThrow('runner failed');
+      const writer = response.writable.getWriter();
+      await writer.write(new TextEncoder().encode('{"error":"runner failed"}'));
+      await writer.close();
+      await result;
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('infers model sources accurately', () => {

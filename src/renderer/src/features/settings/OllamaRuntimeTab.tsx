@@ -367,7 +367,7 @@ export function OllamaRuntimeTab() {
                         )}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                        {asset.assetName} · {formatBytes(asset.sizeBytes)}
+                        {asset.assetName} · {formatBytes(asset.sizeBytes + (asset.baseArchive?.sizeBytes ?? 0))}
                         {asset.publishedAt
                           ? ` · Published ${formatDateShort(asset.publishedAt)}`
                           : ''}

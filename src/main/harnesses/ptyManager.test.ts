@@ -2,6 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { PtySessionManager } from './ptyManager';
 
 describe('PtySessionManager (Python 3 kernel PTY bridge)', () => {
+  it('terminates an interactive shell that ignores SIGTERM when its pane closes', async () => {
+    const manager = new PtySessionManager();
+    let ready!: () => void;
+    let exited!: () => void;
+    const started = new Promise<void>((resolve) => { ready = resolve; });
+    const stopped = new Promise<void>((resolve) => { exited = resolve; });
+    manager.subscribe(event => {
+      if (event.data?.includes('READY')) ready();
+      if (event.type === 'exit') exited();
+    });
+    const session = manager.launch({
+      projectId: 'fixture', harnessId: 'shell', harnessName: 'Shell',
+      modelId: '', providerName: '', cols: 80, rows: 24,
+      spec: { command: 'bash', args: ['-c', "trap '' TERM; echo READY; read -r line"],
+        env: {}, cwd: process.cwd() }
+    });
+    try {
+      await started;
+      manager.killSession(session.sessionId);
+      await stopped;
+    } finally {
+      manager.killAll();
+    }
+  });
+
   it('spawns a real PTY with injected env vars, streams output, and reports exit code', async () => {
     const manager = new PtySessionManager();
     let output = '';

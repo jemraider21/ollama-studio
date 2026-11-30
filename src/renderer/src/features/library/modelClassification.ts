@@ -340,6 +340,18 @@ export interface ModelGroupBucket {
   totalBytes: number;
 }
 
+export function countLibraryFacets(
+  items: ModelGroupBucket['models'],
+  runningNames: Set<string>
+): Map<LibraryFilterFacet, number> {
+  return new Map(FILTER_PILL_OPTIONS.map(({ id }) => [
+    id,
+    items.filter(({ model, classified }) =>
+      matchesLibraryFilters(model, classified, '', [id], runningNames)
+    ).length
+  ]));
+}
+
 export function groupInstalledModels(
   items: Array<{
     model: InstalledOllamaModel;

@@ -94,9 +94,8 @@ function StudioRoot() {
     // Auto-start Studio-managed Ollama daemon on startup if configured
     void window.ollamaStudio.getDaemonState().then(async (state) => {
       if (state.config.autoStartWithStudio && !state.managedByStudio) {
-        const ping = await window.ollamaStudio.pingOllama(activeHostUrl);
-        if (!ping.connected) {
-          await window.ollamaStudio.startManagedOllama();
+        const result = await window.ollamaStudio.startManagedOllama();
+        if (result.started) {
           void qc.invalidateQueries({ queryKey: ['daemon-state'] });
           void qc.invalidateQueries({ queryKey: ['ollama-ping'] });
           void qc.invalidateQueries({ queryKey: ['ollama-installed'] });

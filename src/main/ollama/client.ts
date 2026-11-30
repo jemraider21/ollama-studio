@@ -256,6 +256,11 @@ export async function resolveEffectiveOllamaContextLength(
   return null;
 }
 
+async function finishModelRequest(response: Response): Promise<void> {
+  const result = await response.json() as { error?: string };
+  if (result.error) throw new Error(result.error);
+}
+
 export async function loadOllamaModelDefault(
   modelName: string,
   hostUrl?: string,
@@ -275,6 +280,7 @@ export async function loadOllamaModelDefault(
       `Failed to load "${modelName}" (HTTP ${response.status}): ${bodyText || response.statusText}`
     );
   }
+  await finishModelRequest(response);
 }
 
 export async function unloadOllamaModel(
@@ -293,6 +299,7 @@ export async function unloadOllamaModel(
   if (!response.ok) {
     throw new Error(`Failed to unload "${modelName}": HTTP ${response.status}`);
   }
+  await finishModelRequest(response);
 }
 
 export function buildOllamaTuningOptions(
@@ -346,6 +353,7 @@ export async function loadOllamaModelWithTuning(
       `Failed to reload "${input.modelName}" (HTTP ${response.status}): ${bodyText || response.statusText}`
     );
   }
+  await finishModelRequest(response);
 }
 
 /**
@@ -382,6 +390,7 @@ export async function createTunedOllamaModel(
     );
   }
 
+  await finishModelRequest(response);
   return { modelName: newName };
 }
 

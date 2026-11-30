@@ -1343,6 +1343,14 @@ pub struct InstalledOllamaRuntime {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RuntimeArchive {
+    pub asset_name: String,
+    pub download_url: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteOllamaReleaseAsset {
     pub id: String,
     pub version: String,
@@ -1353,6 +1361,8 @@ pub struct RemoteOllamaReleaseAsset {
     pub flavor: String,
     pub flavor_label: String,
     pub arch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_archive: Option<RuntimeArchive>,
     pub asset_name: String,
     pub download_url: String,
     pub size_bytes: u64,

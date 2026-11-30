@@ -403,6 +403,8 @@ pub fn classify_model_metadata(
         }
     }
 
+    let infer_capabilities = caps.is_empty();
+
     // Detect embedding models
     let is_embedding_name = base_name.contains("embed")
         || base_name.contains("bge-m3")
@@ -418,7 +420,7 @@ pub fn classify_model_metadata(
         arch_lower.as_str(),
         "bert" | "nomic-bert" | "xlm-roberta" | "jina-bert-v2"
     ) || matches!(family_lower.as_str(), "bert" | "nomic-bert");
-    if is_embedding_name || is_embedding_arch {
+    if infer_capabilities && (is_embedding_name || is_embedding_arch) {
         caps.insert("embedding".to_string());
     }
 
@@ -466,7 +468,7 @@ pub fn classify_model_metadata(
         || base_name.contains("moondream")
         || base_name.contains("bakllava")
         || base_name.contains("pixtral");
-    if has_vision_family || has_vision_name {
+    if infer_capabilities && (has_vision_family || has_vision_name) {
         caps.insert("vision".to_string());
     }
 
@@ -482,7 +484,7 @@ pub fn classify_model_metadata(
         || base_name.contains("marco-o1");
     if caps.contains("thinking") || has_reasoning_name {
         caps.insert("reasoning".to_string());
-        if has_reasoning_name && !caps.contains("thinking") {
+        if infer_capabilities && has_reasoning_name {
             caps.insert("thinking".to_string());
         }
     }
@@ -507,14 +509,14 @@ pub fn classify_model_metadata(
         .map(str::trim)
         .is_some_and(|p| !p.is_empty() && p != name);
     let has_baked_tuning = show.is_some_and(|s| {
-        s.tuned_num_ctx.is_some() || s.tuned_temperature.is_some() || s.tuned_num_gpu.is_some()
+        s.tuned_num_ctx.is_some() || s.tuned_num_gpu.is_some()
     });
     let is_tuned_name = lower_name.contains("-tuned")
         || lower_name.ends_with("-32k")
         || lower_name.ends_with("-64k")
         || lower_name.ends_with("-128k")
         || lower_name.ends_with("-256k");
-    let is_tuned = has_parent || (has_baked_tuning && (has_parent || is_tuned_name)) || is_tuned_name;
+    let is_tuned = has_parent || has_baked_tuning || is_tuned_name;
     if is_tuned {
         caps.insert("tuned".to_string());
     }
@@ -574,10 +576,11 @@ pub async fn list_ollama_models(
             let target = target.clone();
             let headers = headers.cloned();
             async move {
-                let digest = item.digest.as_deref().unwrap_or("");
-                let cache_key = format!("{target}|{}|{digest}", item.name);
-                if let Ok(guard) = show_cache().lock() {
-                    if let Some(cached) = guard.get(&cache_key) {
+                let cache_key = item.digest.as_deref()
+                    .filter(|digest| !digest.trim().is_empty())
+                    .map(|digest| format!("{target}|{}|{digest}", item.name));
+                if let (Some(key), Ok(guard)) = (&cache_key, show_cache().lock()) {
+                    if let Some(cached) = guard.get(key) {
                         return (item, Some(cached.clone()));
                     }
                 }
@@ -588,7 +591,7 @@ pub async fn list_ollama_models(
                 .await
                 .ok()
                 .and_then(Result::ok);
-                if let Some(ref info) = fetched {
+                if let (Some(cache_key), Some(info)) = (cache_key, &fetched) {
                     if let Ok(mut guard) = show_cache().lock() {
                         if guard.len() > 512 {
                             guard.clear();
@@ -711,6 +714,14 @@ pub async fn resolve_effective_ollama_context_length(
     None
 }
 
+async fn finish_model_request(response: reqwest::Response) -> Result<()> {
+    let result: Value = response.json().await?;
+    if let Some(message) = result["error"].as_str() {
+        return Err(anyhow!("{message}"));
+    }
+    Ok(())
+}
+
 pub async fn load_ollama_model_default(
     client: &reqwest::Client,
     model_name: &str,
@@ -732,7 +743,7 @@ pub async fn load_ollama_model_default(
         let body = resp.text().await.unwrap_or_default();
         return Err(anyhow!("Failed to load \"{model_name}\" (HTTP {status}): {body}"));
     }
-    Ok(())
+    finish_model_request(resp).await
 }
 
 pub async fn unload_ollama_model(
@@ -757,7 +768,7 @@ pub async fn unload_ollama_model(
             resp.status()
         ));
     }
-    Ok(())
+    finish_model_request(resp).await
 }
 
 pub async fn load_ollama_model_with_tuning(
@@ -795,7 +806,7 @@ pub async fn load_ollama_model_with_tuning(
             input.model_name
         ));
     }
-    Ok(())
+    finish_model_request(resp).await
 }
 
 pub async fn create_tuned_ollama_model(
@@ -830,6 +841,7 @@ pub async fn create_tuned_ollama_model(
             "Failed to create tuned model \"{new_name}\" (HTTP {status}): {body}"
         ));
     }
+    finish_model_request(resp).await?;
     Ok(new_name.to_string())
 }
 
@@ -1921,6 +1933,7 @@ impl OllamaRuntimeManager {
                                 flavor: flavor.to_string(),
                                 flavor_label: flavor_label.to_string(),
                                 arch: arch.to_string(),
+                                base_archive: None,
                                 asset_name: name.to_string(),
                                 download_url: url.to_string(),
                                 size_bytes: asset.size.unwrap_or(0),
@@ -1930,6 +1943,16 @@ impl OllamaRuntimeManager {
                 }
             }
 
+            if let Some((_, standard)) = best_by_flavor.get("standard") {
+                let base = crate::types::RuntimeArchive {
+                    asset_name: standard.asset_name.clone(),
+                    download_url: standard.download_url.clone(),
+                    size_bytes: standard.size_bytes,
+                };
+                if let Some((_, rocm)) = best_by_flavor.get_mut("rocm") {
+                    rocm.base_archive = Some(base);
+                }
+            }
             for (_, (_, item)) in best_by_flavor {
                 results.push(item);
             }
@@ -1984,8 +2007,6 @@ impl OllamaRuntimeManager {
     ) -> Result<InstalledOllamaRuntime> {
         fs::create_dir_all(&self.runtimes_dir)?;
         fs::create_dir_all(&self.cache_dir)?;
-        let archive = tempfile::NamedTempFile::new_in(&self.cache_dir)?;
-        let archive_path = archive.path();
         let target_dir = self.runtimes_dir.join(&asset.id);
         let emit = |status: &str, text: String, dl: u64, total: u64, pct: u64, err: Option<String>| {
             let _ = self.tx.send(RuntimeDownloadProgress {
@@ -2001,90 +2022,101 @@ impl OllamaRuntimeManager {
             });
         };
 
-        emit(
-            "downloading",
-            format!("Downloading {}...", asset.asset_name),
-            0,
-            asset.size_bytes,
-            0,
-            None,
-        );
-
-        let resp = tokio::select! {
-            _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
-            response = client.get(&asset.download_url).header("User-Agent", "Ollama-Studio/1.0").send() => response?.error_for_status()?,
-        };
-
-        let total_bytes = resp.content_length().unwrap_or(asset.size_bytes);
-        let mut downloaded: u64 = 0;
-        let mut last_emit = Instant::now();
-        let mut file = tokio::fs::File::create(&archive_path).await?;
-        let mut stream = resp.bytes_stream();
-
-        loop {
-            let next = tokio::select! {
-                _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
-                item = stream.next() => item,
-            };
-            let Some(chunk_res) = next else {
-                break;
-            };
-            let bytes = chunk_res?;
-            file.write_all(&bytes).await?;
-            downloaded += bytes.len() as u64;
-            if last_emit.elapsed() >= Duration::from_millis(180) {
-                last_emit = Instant::now();
-                let pct = if total_bytes > 0 {
-                    ((downloaded as f64 / total_bytes as f64) * 90.0).round().min(90.0) as u64
-                } else {
-                    0
-                };
-                emit(
-                    "downloading",
-                    format!("Downloading {}...", asset.asset_name),
-                    downloaded,
-                    total_bytes,
-                    pct,
-                    None,
-                );
-            }
-        }
-        file.flush().await?;
-        drop(file);
-
-        emit(
-            "extracting",
-            format!("Extracting {}...", asset.asset_name),
-            downloaded,
-            total_bytes,
-            93,
-            None,
-        );
-
         // Validate the complete replacement before touching an installed runtime.
         let staging = tempfile::tempdir_in(&self.runtimes_dir)?;
         let extracted = staging.path().join("extracted");
         fs::create_dir(&extracted)?;
 
-        let is_zst = asset.asset_name.to_ascii_lowercase().ends_with(".tar.zst");
-        let mut tar_cmd = tokio::process::Command::new("tar");
-        if is_zst {
-            tar_cmd.arg("--zstd").arg("-xf");
-        } else {
-            tar_cmd.arg("-xzf");
+        let mut archives = Vec::new();
+        if let Some(base) = &asset.base_archive {
+            archives.push((&base.asset_name, &base.download_url, base.size_bytes));
         }
-        tar_cmd.arg(archive_path).arg("-C").arg(&extracted).kill_on_drop(true);
-        let tar_out = tokio::select! {
-            _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
-            result = tokio::time::timeout(Duration::from_secs(180), tar_cmd.output()) => result??,
+        archives.push((&asset.asset_name, &asset.download_url, asset.size_bytes));
+        let mut total_bytes = archives.iter().map(|(_, _, size)| size).sum::<u64>();
+        let download_percent = |bytes: u64, total: u64| {
+            bytes.saturating_mul(90).checked_div(total).unwrap_or(0).min(90)
         };
-
-        if !tar_out.status.success() {
-            let msg = format!(
-                "Failed to extract archive: {}",
-                String::from_utf8_lossy(&tar_out.stderr)
+        let mut downloaded = 0u64;
+        for (name, url, listed_size) in archives {
+            let archive = tempfile::NamedTempFile::new_in(&self.cache_dir)?;
+            let archive_path = archive.path();
+            emit(
+                "downloading",
+                format!("Downloading {}...", name),
+                downloaded,
+                total_bytes,
+                download_percent(downloaded, total_bytes),
+                None,
             );
-            return Err(anyhow!(msg));
+
+            let resp = tokio::select! {
+                _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
+                response = client.get(url).header("User-Agent", "Ollama-Studio/1.0").send() => response?.error_for_status()?,
+            };
+
+            if let Some(size) = resp.content_length() {
+                total_bytes = total_bytes.saturating_sub(listed_size).saturating_add(size);
+            }
+            let mut last_emit = Instant::now();
+            let mut file = tokio::fs::File::create(archive_path).await?;
+            let mut stream = resp.bytes_stream();
+
+            loop {
+                let next = tokio::select! {
+                    _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
+                    item = stream.next() => item,
+                };
+                let Some(chunk_res) = next else {
+                    break;
+                };
+                let bytes = chunk_res?;
+                file.write_all(&bytes).await?;
+                downloaded += bytes.len() as u64;
+                if last_emit.elapsed() >= Duration::from_millis(180) {
+                    last_emit = Instant::now();
+                    emit(
+                        "downloading",
+                        format!("Downloading {}...", name),
+                        downloaded,
+                        total_bytes,
+                        download_percent(downloaded, total_bytes),
+                        None,
+                    );
+                }
+            }
+            file.flush().await?;
+            drop(file);
+
+            emit(
+                "extracting",
+                format!("Extracting {}...", name),
+                downloaded,
+                total_bytes,
+                if name == &asset.asset_name { 93 } else { download_percent(downloaded, total_bytes) },
+                None,
+            );
+
+            let is_zst = name.to_ascii_lowercase().ends_with(".tar.zst");
+            let mut tar_cmd = tokio::process::Command::new("tar");
+            if is_zst {
+                tar_cmd.arg("--zstd").arg("-xf");
+            } else {
+                tar_cmd.arg("-xzf");
+            }
+            tar_cmd.arg(archive_path).arg("-C").arg(&extracted).kill_on_drop(true);
+            let tar_out = tokio::select! {
+                _ = cancel.cancelled() => return Err(anyhow!("Runtime download cancelled")),
+                result = tokio::time::timeout(Duration::from_secs(180), tar_cmd.output()) => result??,
+            };
+
+            if !tar_out.status.success() {
+                let msg = format!(
+                    "Failed to extract archive: {}",
+                    String::from_utf8_lossy(&tar_out.stderr)
+                );
+                return Err(anyhow!(msg));
+            }
+
         }
 
         let binary_name = if extracted.join("bin/ollama").is_file() {
@@ -2253,6 +2285,7 @@ mod tests {
             flavor: "standard".into(),
             flavor_label: "Standard".into(),
             arch: "amd64".into(),
+            base_archive: None,
             asset_name: "runtime.tgz".into(),
             download_url: format!("{url}/invalid"),
             size_bytes: 0,
@@ -2316,6 +2349,61 @@ mod tests {
         assert_eq!(info.tuned_num_gpu, Some(99));
         assert_eq!(info.context_length, Some(131072));
         assert_eq!(info.architecture.as_deref(), Some("qwen2"));
+    }
+
+    #[tokio::test]
+    async fn caches_show_only_for_tags_with_a_digest() {
+        use axum::{routing::{get, post}, Json, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let received = requests.clone();
+        let revisions = Arc::new(AtomicUsize::new(1));
+        let current_revision = revisions.clone();
+        let app = Router::new()
+            .route("/api/tags", get(move || {
+                let digest = current_revision.load(Ordering::SeqCst).to_string();
+                async move {
+                    Json(json!({"models": [{"name": "stable", "digest": digest}, {"name": "changing"}]}))
+                }
+            }))
+            .route("/api/show", post(move || {
+                received.fetch_add(1, Ordering::SeqCst);
+                async { Json(json!({"capabilities": ["completion"]})) }
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let hardware = HardwareInfo {
+            ram_total_bytes: 0, ram_free_bytes: 0, total_vram_bytes: 0,
+            gpus: vec![], detected_at: String::new(),
+        };
+        let client = reqwest::Client::new();
+        for (revision, expected_requests) in [(1, 2), (1, 3), (2, 5)] {
+            revisions.store(revision, Ordering::SeqCst);
+            let models = list_ollama_models(&client, &hardware, Some(&url), None).await.unwrap();
+            assert_eq!(models.len(), 2);
+            assert!(models.iter().all(|model| model.capabilities == ["completion"]));
+            assert_eq!(requests.load(Ordering::SeqCst), expected_requests);
+        }
+        server.abort();
+    }
+
+    #[test]
+    fn explicit_capabilities_override_family_and_baked_context_marks_a_variant() {
+        let details = OllamaModelDetails {
+            families: Some(vec!["gemma3".into()]),
+            ..Default::default()
+        };
+        let show = parse_show_model_response("custom:latest", &json!({
+            "capabilities": ["completion"], "parameters": "num_ctx 8192"
+        }));
+        let (caps, role, tuned, ctx, _) =
+            classify_model_metadata("custom:latest", &details, Some(&show));
+        assert_eq!(role, "llm");
+        assert!(!caps.contains(&"vision".into()));
+        assert!(tuned);
+        assert_eq!(ctx, Some(8192));
     }
 
     #[test]

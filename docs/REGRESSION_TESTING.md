@@ -18,8 +18,24 @@ git status --short
 ollama --version
 ollama list
 ollama ps
-pnpm tauri:dev
+flatpak ps --columns=instance,application,pid
+ss -ltnp
 ```
+
+### Run one Studio test window at a time
+
+1. Record any Studio windows, Flatpak instance IDs and listeners already present. Leave those sessions with their owner. Register each QA fixture’s PID, port and profile directory when starting it.
+2. Start **one** graphical client for the suite. Reuse its window and profile for navigation, retries, model changes, PTYs and monitor moves. Run terminal-only fixtures alongside it. On a systemd desktop, launch from the repository in the setup shell using the command below. The fixed scope name also prevents starting a second copy of this launcher while the first is active.
+
+   ```bash
+   systemd-run --user --scope --unit=ollama-studio-regression -- pnpm tauri:dev
+   ```
+
+3. Before a restart, migration, or switch between Tauri, Electron and Flatpak, close the test PTYs and **quit the current window**. For a stop-on-quit test, leave the designated test daemon running until Studio exits, then check its port. Wait for the launcher to return. Check the scope, the recorded inspector/dev-server ports, and the Flatpak instance list. A closed window alone is insufficient: a shell or inspector can keep a listener alive.
+4. If teardown stalls, record the failure. Stop the scope **created by this run** with `systemctl --user stop ollama-studio-regression.scope`. For a surviving sandbox, identify the QA package/profile and use `flatpak kill INSTANCE_ID`. Check any separately recorded fixture PID before terminating it. Keep the next GUI launch on hold until the previous QA window, launcher, PTYs and listeners have exited.
+5. Use the same scope for the next graphical command, substituting `pnpm dev` or `flatpak run io.github.jemraider21.OllamaStudio` after `--`. For migration, copy the baseline profile **after** the source process exits. Without a user systemd manager, run the launcher in a dedicated foreground terminal, record its PID, and apply the same exit and listener checks.
+
+Before relaunching, `systemctl --user is-active ollama-studio-regression.scope` should report inactive or unknown. Compare `ss -ltnp` and `flatpak ps --columns=instance,application,pid` with the initial inventory. After the last case, repeat these checks and account for every QA fixture and model alias.
 
 Keep the launch log. Reuse the same environment for restart checks. For project and harness tests use `~/repos/some-test-repo`. Inspect its existing contents first. Use a disposable subdirectory for tests that write a project configuration or require a Git commit. For the Maven sample, the expected top-level build file is `pom.xml`. If using a different fixture, record its expected filename.
 
@@ -175,19 +191,24 @@ for line in sys.stdin:
 | 8.1 | Populate an Ollama host with at least one multimodal/vision model, one text-embedding model (e.g. `nomic-embed-text`), one standard or coding LLM, and one tuned alias (e.g. `-32k` or baked `num_ctx`). In **My Models**, switch between **By Type**, **By Family**, and **Flat** views, collapse and re-expand a group header, and click **Refresh**. | Models group under their expected LM Studio–style roles (**LLM**, **Vision / Multimodal**, **Reasoning / Thinking**, **Text Embedding**, **Reranker / Decision**, **Drafter / Speculative**) and normalized families. Group model counts and disk subtotals sum to the library total. Repeated refreshes reuse digest-cached `/api/show` metadata and stay responsive even if a single model inspection fails. |
 | 8.2 | Compare inline capability tags (`Vision`, `Tools`, `Thinking`, `Reasoning`, `Embedding`, `Code`, `Completion`, `Tuned Variant`) on each row and in the right-hand **Model Inspector** against `ollama show MODEL`. Toggle single and combined multi-select filter pills (e.g. `Vision` + `Tools`, `Loaded Only`, `Fits in VRAM`, `Tuned Variants`) with and without text search, click **Clear**, then click **Use** on a model. | Displayed badges agree with `/api/show` and architecture heuristics. Multi-select filters apply AND semantics, pill counts match the installed list, impossible combinations show the recoverable empty-filter state, **Clear** restores the full list, and **Use** retains the model's resolved capabilities on the active selection. |
 | 8.3 | Open **Projects & Harnesses** and refresh **Harness Health**. Inspect all built-in harnesses, including **Codex CLI**, **OpenClaw**, **DeepSeek Harness (`dsh`)**, **Factory Droid**, **Pi / Oh My Pi**, **Cline CLI**, and **Goose**. In **Direct** mode, inspect launch previews against a local Ollama model, an active inspecting proxy, and a Cloud provider. Test **Pi / Oh My Pi** detection when only `omp` (not `pi`) is on `PATH`. | All 12 built-in harnesses appear with accurate installed status, versions, and install hints. Each adapter injects its dedicated ephemeral environment variables (`CODEX_MODEL`, `OPENCLAW_MODEL`, `DSH_MODEL`, `DROID_MODEL`, `PI_MODEL`, `CLINE_MODEL`, `GOOSE_PROVIDER`/`GOOSE_MODEL`), proxy-aware endpoints, and masked secrets. Codex CLI passes local Ollama provider config overrides only for Ollama hosts. **Pi / Oh My Pi** resolves and launches `omp` when `pi` is absent. |
-| 8.4 | With an Ollama model selected, choose a harness supporting `ollama launch` (e.g. OpenCode, Claude Code, Hermes, Codex CLI, or Goose), toggle **Direct** → **`ollama launch`** in the harness toolbar, and inspect **Launch Preview**. Switch to a Cloud provider model or **Project Shell**. Launch an installed harness (or a disposable `ollama` shim) in `ollama launch` mode with a tuned model alias and active MCP/Skills. | The `ollama launch` toggle appears only for compatible harnesses on an Ollama host and falls back to **Direct** for Cloud providers and Project Shell. Preview and PTY execution run `ollama launch <tool> --model <tag>` in the project root with proxy-aware `OLLAMA_HOST`, tuned `OLLAMA_CONTEXT_LENGTH`/`OLLAMA_NUM_CTX`, and `OLLAMA_STUDIO_MCP_*` / `OLLAMA_STUDIO_SKILLS_*` env vars, without writing project config files. |
+| 8.4 | With an Ollama model selected, choose a harness supporting `ollama launch` (e.g. OpenCode, Claude Code, Hermes, or Codex CLI), toggle **Direct** → **`ollama launch`** in the harness toolbar, and inspect **Launch Preview**. Switch to a Cloud provider model or **Project Shell**. Launch an installed harness (or a disposable `ollama` shim) in `ollama launch` mode with a tuned model alias and active MCP/Skills. | The `ollama launch` toggle appears only for compatible harnesses on an Ollama host and falls back to **Direct** for Cloud providers, Goose and Project Shell. Preview and PTY execution run `ollama launch <tool> --model <tag>` in the project root with proxy-aware `OLLAMA_HOST`, tuned `OLLAMA_CONTEXT_LENGTH`/`OLLAMA_NUM_CTX`, and `OLLAMA_STUDIO_MCP_*` / `OLLAMA_STUDIO_SKILLS_*` env vars, without writing project config files. |
+| 8.5 | On a loopback Ollama fixture, serve two tags from the same Gemma family. Return `["completion"]` for one and `["completion","vision","tools"]` for the other. Give only the second tag a baked `num_ctx`, with no parent or naming hint. Apply Vision, Tools and Tuned Variants separately and together. Then combine Vision with an embedding-only model’s Embedding facet and clear. | The text-only tag stays under LLM. Each of the three positive filters reports one match and selects the multimodal tag. The impossible intersection returns zero. Clear restores all rows. |
+| 8.6 | Count POSTs to `/api/show` across two inventory reads. Use one stable digest, one tag with no digest that gains Tools on the second read, and a third tag whose inspection fails. Then change the stable tag’s digest. | The stable tag is inspected once until its digest changes. The undigested and failed tags are retried on refresh. Tools updates, and all tags remain listed. |
+| 8.7 | Compare passthrough names with the installed CLI’s `ollama launch --help`. Select Goose on Ollama 0.40.19. Launch Codex in **Direct** mode from the designated project, using a local Gemma alias with baked `num_ctx 32768`. Ask it to reply only PINE. | Goose offers Direct. Codex opens its terminal without a provider configuration error and returns PINE. Record the CLI version and actual context if inference fails. |
 
 For deterministic unit coverage of Phase 8 classification, multi-facet filtering, and all `ollama launch` harness specs (direct and passthrough), run:
 
 ```bash
 cargo test --workspace classifies_model_roles_and_capabilities
+cargo test --workspace explicit_capabilities_override_family_and_baked_context_marks_a_variant
+cargo test --workspace caches_show_only_for_tags_with_a_digest
 cargo test --workspace builds_opencode_and_hermes_specs_properly
 pnpm test src/renderer/src/features/library/modelClassification.test.ts
 ```
 
 ## Finish the run
 
-Stop test streams, PTYs, fixtures, managed daemons and proxies. Uninstall the QA runtime and remove only the aliases created for this run. Compare the final `ollama list`, service state and project files with the initial inventory. Quit Studio and verify that configured stop-on-quit behavior took effect. Keep the pass/fail record and reproduction steps with the change being tested. Identify remaining platform, credential and hardware checks before calling a release verified.
+Follow the [single-window teardown](#run-one-studio-test-window-at-a-time), including on failure or interruption. Stop test streams, PTYs, fixtures, managed daemons and proxies. Uninstall the QA runtime and remove only the aliases created for this run. Compare the final `ollama list`, service state and project files with the initial inventory. Quit Studio and verify that configured stop-on-quit behavior took effect. Keep the pass/fail record and reproduction steps with the change being tested. Identify remaining platform, credential and hardware checks before calling a release verified.
 
 ## Verification record — 2026-11-30, Linux
 
@@ -200,3 +221,64 @@ Stop test streams, PTYs, fixtures, managed daemons and proxies. Uninstall the QA
 | Providers and harnesses | Local HTTP fixtures exercised all four cloud adapters, including fragmented and truncated streams. Chat Playground, OpenCode, Claude Code and Hermes used the supplied article and returned the imported skill marker with local Gemma. Aider returned the skill marker. Project Shell received its scoped configuration, and the Git fixture matched the host CLI. Native approval and denial, HTTP authentication failure, missing stdio executable and redacted export were also exercised. |
 
 Outstanding release checks include credentialed cloud and private-registry access, system-wide service and boot changes on a disposable host, historical packaged upgrades with keyring data, alternate GPU/CPU configurations, and moving between physical monitors. The Flatpak check above covered launch and host integration. Full Electron workflow parity and a packaged rerun of the final chat fixes remain open.
+
+## Phase 8 verification — 2026-11-30, Linux
+
+Tested with `pnpm tauri:dev`, Ollama 0.40.19, Codex CLI 0.172.0 and the project at `~/repos/some-test-repo`.
+
+- **My Models.** Exercised grouping, collapse/expand, inspector selection, Use, Refresh, search, combined filters and Clear against local Gemma. A six-model loopback fixture produced six type groups, four family groups and one flat table. Vision selected only the multimodal Gemma variant. A separate fixture verified digest reuse, refresh with missing digests, and continued inventory access after a failed inspection.
+- **Harnesses.** Checked health and both requested launch modes for all 12 built-ins. Verified local proxy routing, 32K context propagation and cloud direct-mode fallback in previews for all seven new adapters. A real Codex PTY reached its prompt. A separate ephemeral Codex invocation using the same provider settings returned PINE with a local 32K Gemma alias. The base model’s 4K context was too small for this Codex request.
+- **Process execution.** Disposable executables verified the actual passthrough argument order, selected model, host and working directory, and the direct Pi fallback to `omp`. Live inference with the other six new harness clients and paid cloud providers remains unverified.
+- **Automated gates.** All 68 frontend tests and 26 Rust tests passed. Type checking and the desktop and web builds passed.
+
+## Full run — 2026-11-30, Phase 8 working tree
+
+Tested on Linux/COSMIC at `54ad84e` with the working-tree fixes. The native shell used `pnpm tauri:dev`. Electron and a locally built Electron Flatpak were also exercised. Hardware included a Radeon RX 7900-series GPU and three 1920 × 1080 displays. A disposable Ubuntu systemd VM provided a CPU-only environment and service control. The host service stayed active. This record includes failed and partial cases.
+
+| ID | Result | Fresh observation |
+|---|---|---|
+| 0.1 | Pass | Frozen install, type checking, both bundles, Cargo check, 70 frontend tests, 26 Rust tests and the diff whitespace check passed. |
+| 0.2 | Pass | Opened all six workspaces, quit and reopened the isolated profile. The final scoped launcher exited on window close. |
+| 0.3 | Partial | Electron ran the phase 0–5 scenario suite. Tuned model loading and chat editing passed on targeted reruns. The candidate Flatpak reached Ollama and opened a host shell in the Maven project. A separate cold Electron download was started; its complete pull/load cycle was verified only in Tauri. |
+| 1.1 | Pass | Gemma inventory, quantization, running state and hardware fit were checked. The hardware backend also ran inside the VM and returned zero GPUs and CPU fit. |
+| 1.2 | Pass | The online, offline, edit, delete and named-host selection checks passed. |
+| 1.3 | Pass | Gemma catalog search recovered from an empty result. Hugging Face GGUF variants resolved. A keyed loopback provider authenticated after reloading its native profile. |
+| 1.4 | Pass | A fresh daemon pulled the 4.59 GB Gemma model, reused the cache on retry, loaded it, answered “Red” for a solid red image and unloaded. |
+| 1.5 | Pass | Two distinct jobs, duplicate suppression, cancellation, retry, active-job preservation, layer accounting and error-only/premature termination were exercised. |
+| 1.6 | Pass | A disposable alias could be copied, inspected, selected and removed. Exercised both confirmation outcomes using controlled dialog responses. |
+| 2.1 | Pass | The renamed, pinned chat was searchable after reload; the disposable chats could be deleted. |
+| 2.2 | Pass | Streamed, branched, jumped to parent, edited, regenerated, exported Markdown/JSON and stopped a stream. The Electron attachment/edit check passed on rerun. |
+| 2.3 | Pass | The attached text yielded GREEN and the image yielded red. Rendering checks covered a table, code, inline/display math, expandable thinking, copied code and completion metrics. |
+| 2.4 | Partial | Checked local cloud-adapter fixtures, fragmented Unicode, provider errors, premature EOF, cancellation and a subsequent send. Retention of already-rendered text after a mid-response provider error was not independently asserted. |
+| 3.1 | Pass | Code/Work creation and edits, directory listing, Git status and non-Git behavior passed. Deleting the project entry preserved its directory. |
+| 3.2 | Pass | Checked harness health, custom `pwd`, Shell, the launch previews and a missing executable. Closing an interactive Electron shell had left the PTY bridge alive; the bridge now exits and has an automated regression test. |
+| 3.3 | Pass | Local Codex identified Maven from the designated project. The sync preview left the existing fixture config alone. Apply matched the preview and preserved an unrelated setting. |
+| 4.1 | Pass | Baked context, temperature and GPU-layer count were inspected on a temporary alias. The alias loaded, appeared in the header and was ejected from My Models. |
+| 4.2 | Pass | Both inventory endpoints and a streaming chat traversed the proxy. A harness preview used the proxy URL; traffic entries could be cleared and the listener stopped. |
+| 4.3 | Pass | Exercised activity payload expansion, severity filtering and service-log tail start/stop. A simulated unreadable journal returned control without terminating Studio. |
+| 4.4 | Partial | Both split directions, divider dragging, workspace switching and pane close passed. On the final terminal clipboard check, Copy All Output did not reproduce the pasted token after the clipboard was independently cleared. Code-block copying passed separately. |
+| 5.1 | Pass | General, chat and model defaults persisted. A new chat received the saved system prompt, context and temperature. Reset restored defaults. |
+| 5.2 | Partial | Checked fonts/radius persistence, theme creation, import/export, invalid JSON, four nav positions and three scale values. Readability of every menu in both light and dark presets was not individually verified. |
+| 5.3 | Pass | Installed, started, queried, stopped and uninstalled the official amd64 runtime. ROCm initially failed because its archive contained libraries only. After pairing it with the same release’s base archive, the ROCm runtime passed in both Tauri and Electron. |
+| 5.4 | Pass | Exercised truncated transfer, cancellation and retry. A corrupt replacement preserved the existing executable in both desktop backends. |
+| 5.5 | Pass | Verified nondefault daemon environment and copied override. Auto-start on a spare port originally depended on the active model host; after correction the managed daemon started and stopped on window close. Studio exercised denied authorization, stop/start/restart and boot enable/disable against the guest service; the original guest state was restored. |
+| 6.1 | Pass | Ran overlapping pulls, a real chat, a project shell and the journal tail in one Tauri process while switching workspaces. |
+| 6.2 | Pass | Checked all six workspaces at 85%, 100% and 140% with sidebar toggles. Moved the native fullscreen surface across physical output origins 0, 1920 and 3840. An X11 native-window capture also showed the rendered app filling the maximized area. |
+| 6.3 | **Fail** | The copied Electron profile preserved its host, navigation, project, daemon config, system prompt, pinned chat and branch. The keyed provider authenticated in Electron; the same provider in the copied Tauri profile returned HTTP 401. Credential continuity across a packaged upgrade remains unverified. |
+| 6.4 | Partial | Native and Flatpak host integration and the Rust suites passed. Clippy completed with four warnings. The workspace formatting check still reports differences in 12 Rust files. |
+| 7.1 | Pass | Tested stdio, strict session-based HTTP, authenticated/unauthenticated HTTP, malformed imports, missing binaries and redacted export. The checked-in SSE transport regression passed. |
+| 7.2 | Pass | Imported, edited, disabled and deleted a skill; verified a disabled skill disappeared from the next bundle and remained in the earlier one. The bundle root had mode 0700. Starter-skill deletion was rejected. |
+| 7.3 | Pass | Search and fetch reached the supplied interview. File operations used the project root. Git status, both diffs and log matched the disposable fixture; non-Git errors were surfaced. |
+| 7.4 | Pass | Native approval and denial controls worked. A mutating fixture recorded zero calls after denial, exactly one after approval, and no additional call after stopping a pending approval. Stored tool status was read back. |
+| 7.5 | Pass | The original chat retained its tool/skill mutes across switching and reload. A second chat had its own defaults. Fixture requests distinguished muted and enabled capabilities. |
+| 7.6 | Partial | Playground, Claude Code and Hermes returned Matt Miller and COBALT-17. OpenCode fetched the article but missed the skill marker with the original prompt; it returned both when directed to the supplied skill file. The original prompt is not a consistent pass. |
+| 7.7 | Pass | Aider returned the skill marker. Shell received the workspace-scoped bridge and skill file. Project sync excluded session-only configuration. |
+| 8.1 | Pass | The six-role fixture produced six type groups, four family groups and one flat table. Navigation, refresh, collapse and recovery from a failed inspection were exercised. |
+| 8.2 | Pass | Checked single and combined facets, counts, tuned and text-only classifications, empty-state recovery, inspector selection and Use. |
+| 8.3 | Pass | Verified all 12 definitions and health results, direct previews for all seven new adapters, proxy and cloud routing, plus an actual PTY using an `omp` fixture. |
+| 8.4 | Pass | Checked the Codex toolbar preview and direct-only Shell/Goose behavior. An instrumented passthrough executable observed the expected arguments, model, host and working directory. Cloud fallback was exercised through the native preview. |
+| 8.5 | Pass | Explicit completion-only metadata kept the text-only model out of Vision. The baked-context model counted once. An impossible filter intersection cleared correctly. |
+| 8.6 | Pass | Verified stable digest reuse, retry without a digest, refreshed capabilities, continued inventory after inspection failure and invalidation after a digest change. |
+| 8.7 | Pass | Compared passthrough availability with Ollama 0.40.19. Codex CLI 0.172.0 opened successfully and returned PINE with a 32K local alias. |
+
+At teardown the test scope was inactive, the QA Flatpak instances and listeners were gone, and the system daemon had only the original `gemma4:e2b` installed with no models loaded.

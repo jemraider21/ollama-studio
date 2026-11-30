@@ -566,7 +566,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             binary: "goose".to_string(),
             alternate_binaries: vec![],
             detect_args: vec!["--version".into()],
-            install_hint: "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash   # or: ollama launch goose".to_string(),
+            install_hint: "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash".to_string(),
             args_template: vec!["session".into()],
             env_template: HashMap::from([
                 ("GOOSE_PROVIDER".into(), "{{gooseProvider}}".into()),
@@ -578,7 +578,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             ]),
             supports_project_config_sync: false,
             project_config_file: None,
-            ollama_launch_name: Some("goose".into()),
+            ollama_launch_name: None,
         },
         HarnessDefinition {
             id: "aider".to_string(),
@@ -944,9 +944,11 @@ pub fn build_harness_launch_spec(
     if harness.id == "codex" && is_ollama {
         args.extend([
             "-c".to_string(),
-            "model_provider=\"ollama\"".to_string(),
+            "model_provider=\"studio_ollama\"".to_string(),
             "-c".to_string(),
-            format!("model_providers.ollama.base_url=\"{}\"", ctx.base_url),
+            "model_providers.studio_ollama.name=\"Ollama Studio\"".to_string(),
+            "-c".to_string(),
+            format!("model_providers.studio_ollama.base_url={}", json!(ctx.base_url)),
         ]);
     }
 
@@ -1672,9 +1674,22 @@ mod tests {
             assert_eq!(direct.command, h.binary);
             assert_eq!(direct.env.get("OLLAMA_HOST"), Some(&ctx.ollama_url));
 
+            if id == "codex" {
+                assert!(direct.args.contains(&"model_provider=\"studio_ollama\"".into()));
+                let mut cloud = ctx.clone();
+                cloud.provider_type = "openai".into();
+                let spec = build_harness_launch_spec(h, &cloud);
+                assert!(!spec.args.iter().any(|arg| arg.contains("studio_ollama")));
+            }
+
             let mut passthrough_ctx = ctx.clone();
             passthrough_ctx.launch_mode = Some("ollama-launch".into());
             let pt = build_harness_launch_spec(h, &passthrough_ctx);
+            if id == "goose" {
+                assert_eq!(pt.command, "goose");
+                assert_eq!(pt.args, direct.args);
+                continue;
+            }
             assert_eq!(pt.command, "ollama");
             assert_eq!(
                 pt.args,

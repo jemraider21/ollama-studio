@@ -59,6 +59,12 @@ describe('OllamaRuntimeManager GitHub release parser', () => {
       includePrereleases: false
     });
     expect(parsed).toHaveLength(2);
+    expect(parsed[1].baseArchive).toEqual({
+      assetName: parsed[0].assetName,
+      downloadUrl: parsed[0].downloadUrl,
+      sizeBytes: parsed[0].sizeBytes
+    });
+    expect(parsed[0].baseArchive).toBeUndefined();
     expect(parsed.map((r) => [r.id, r.assetName])).toEqual([
       ['v0.6.8-standard', 'ollama-linux-amd64.tar.zst'],
       ['v0.6.8-rocm', 'ollama-linux-amd64-rocm.tar.zst']

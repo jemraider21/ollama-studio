@@ -19,7 +19,7 @@ type PtyListener = (event: PtyStreamEvent) => void;
  *   {"t":"r","c":120,"r":36} -> TIOCSWINSZ resize + SIGWINCH
  */
 const PYTHON_PTY_BRIDGE = `
-import base64, fcntl, json, os, pty, select, signal, struct, sys, termios
+import base64, fcntl, json, os, pty, select, signal, struct, sys, termios, time
 
 cols = int(sys.argv[1])
 rows = int(sys.argv[2])
@@ -47,21 +47,17 @@ set_size(cols, rows)
 stdin_fd = sys.stdin.fileno()
 stdout_fd = sys.stdout.fileno()
 in_buf = b""
-stdin_open = True
+closing = False
 
 def handle_signal(_signum, _frame):
-    try:
-        os.killpg(os.getpgid(pid), signal.SIGTERM)
-    except OSError:
-        pass
+    global closing
+    closing = True
 
 signal.signal(signal.SIGTERM, handle_signal)
 signal.signal(signal.SIGINT, handle_signal)
 
-while True:
-    watch = [master_fd]
-    if stdin_open:
-        watch.append(stdin_fd)
+while not closing:
+    watch = [master_fd, stdin_fd]
     try:
         ready, _, _ = select.select(watch, [], [], 0.1)
     except InterruptedError:
@@ -76,13 +72,13 @@ while True:
             break
         os.write(stdout_fd, data)
 
-    if stdin_open and stdin_fd in ready:
+    if stdin_fd in ready:
         try:
             chunk = os.read(stdin_fd, 16384)
         except OSError:
             chunk = b""
         if not chunk:
-            stdin_open = False
+            closing = True
         else:
             in_buf += chunk
             while b"\\n" in in_buf:
@@ -104,6 +100,20 @@ while True:
                 except Exception:
                     pass
 
+os.close(master_fd)
+if closing:
+    # Closing the terminal hangs up the foreground job. Also notify the shell,
+    # which may be in a separate process group while a command is running.
+    try:
+        os.kill(pid, signal.SIGHUP)
+    except ProcessLookupError:
+        pass
+    for _ in range(20):
+        child, status = os.waitpid(pid, os.WNOHANG)
+        if child:
+            sys.exit(os.waitstatus_to_exitcode(status))
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)
 _, status = os.waitpid(pid, 0)
 exit_code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else (status >> 8)
 sys.exit(exit_code)
@@ -352,6 +362,7 @@ export class PtySessionManager {
     if (!rec) return;
     if (rec.info.status === 'running') {
       try {
+        rec.proc.stdin.end();
         rec.proc.kill('SIGTERM');
       } catch {
         // Ignore already-dead process

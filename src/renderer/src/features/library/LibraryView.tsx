@@ -35,6 +35,7 @@ import { formatBytes, formatDateShort, formatSpeed } from '@renderer/lib/format'
 import { useAppStore } from '@renderer/store/useAppStore';
 import {
   FILTER_PILL_OPTIONS,
+  countLibraryFacets,
   groupInstalledModels,
   matchesLibraryFilters,
   resolveModelClassification,
@@ -120,31 +121,10 @@ export function LibraryView({
     [installedModels]
   );
 
-  const facetCounts = useMemo(() => {
-    const counts: Record<LibraryFilterFacet, number> = {
-      vision: 0,
-      tools: 0,
-      thinking: 0,
-      reasoning: 0,
-      embedding: 0,
-      code: 0,
-      completion: 0,
-      loaded: 0,
-      'fits-vram': 0,
-      tuned: 0
-    };
-    for (const { model, classified } of classifiedModels) {
-      if (runningNames.has(model.name)) counts.loaded += 1;
-      if (model.fit.level === 'vram') counts['fits-vram'] += 1;
-      if (classified.isTunedVariant) counts.tuned += 1;
-      for (const cap of classified.capabilities) {
-        if (cap in counts) {
-          counts[cap as LibraryFilterFacet] += 1;
-        }
-      }
-    }
-    return counts;
-  }, [classifiedModels, runningNames]);
+  const facetCounts = useMemo(
+    () => countLibraryFacets(classifiedModels, runningNames),
+    [classifiedModels, runningNames]
+  );
 
   const filteredItems = useMemo(
     () =>
@@ -365,7 +345,7 @@ export function LibraryView({
                 Filters:
               </span>
               {FILTER_PILL_OPTIONS.map((opt) => {
-                const count = facetCounts[opt.id];
+                const count = facetCounts.get(opt.id) ?? 0;
                 const isActive = activeFacets.includes(opt.id);
                 if (count === 0 && !isActive) return null;
                 return (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstalledOllamaModel } from '@shared/types/ollama';
 import {
+  countLibraryFacets,
   groupInstalledModels,
   matchesLibraryFilters,
   resolveModelClassification
@@ -89,6 +90,18 @@ describe('modelClassification', () => {
     const byFamily = groupInstalledModels(resolved, 'family');
     expect(byFamily[0].id).toBe('family:qwen2');
     expect(byFamily[0].models).toHaveLength(3);
+  });
+
+  it('counts each matching model once even when tuning is also a capability', () => {
+    const models = [
+      makeModel({ name: 'custom:32k', isTunedVariant: true, capabilities: ['tuned', 'tools'] }),
+      makeModel({ name: 'base:latest', capabilities: ['tools'] })
+    ];
+    const items = models.map(model => ({ model, classified: resolveModelClassification(model) }));
+    const counts = countLibraryFacets(items, new Set(['custom:32k']));
+    expect(counts.get('tuned')).toBe(1);
+    expect(counts.get('loaded')).toBe(1);
+    expect(counts.get('tools')).toBe(2);
   });
 
   it('filters by multi-select capability, loaded state, VRAM fit, and tuned variants', () => {
