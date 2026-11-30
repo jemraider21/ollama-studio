@@ -1,6 +1,6 @@
 # Ollama Studio — Software Specification
 
-> **Status:** Phase 5 Complete (Phases 0–5 shipped; Phases 6–15 tracked in [ROADMAP.md](../ROADMAP.md))  
+> **Status:** Phase 5 Complete (Phases 0–5 shipped on Electron baseline `last-electron-impl-commit`; Phases 6–16 tracked in [ROADMAP.md](ROADMAP.md))  
 > **License:** GPL-3.0  
 > **Target Platform:** Linux (Flatpak-first — `io.github.jemraider21.OllamaStudio`, Electron desktop application)  
 > **Stack:** Electron · React · TypeScript · Vite · Tailwind CSS · SQLite · xterm.js / node-pty  
@@ -246,6 +246,7 @@ flowchart LR
 ollama-studio/
 ├── docs/
 │   ├── SPEC.md                 # This specification
+│   ├── ROADMAP.md              # Full phase-by-phase development checklist
 │   └── FLATPAK.md              # Flatpak build & sandbox notes
 ├── packaging/
 │   └── flatpak/
@@ -271,15 +272,14 @@ ollama-studio/
 │   │   └── components/
 │   └── shared/                 # Shared TypeScript types & IPC contracts
 ├── package.json
-├── README.md
-└── ROADMAP.md                  # Full phase-by-phase development checklist
+└── README.md
 ```
 
 ---
 
 ## 6. Development Roadmap
 
-The authoritative, checkbox-tracked development roadmap lives in **[ROADMAP.md](../ROADMAP.md)** at the repository root.
+The authoritative, checkbox-tracked development roadmap lives in **[docs/ROADMAP.md](ROADMAP.md)**.
 
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
@@ -288,17 +288,18 @@ The authoritative, checkbox-tracked development roadmap lives in **[ROADMAP.md](
 | **Phase 2** | Chat Playground (`phase-2`) | Completed |
 | **Phase 3** | Projects & Harnesses Workspace (`phase-3`) | Completed |
 | **Phase 4** | Server & Proxy, Model Tuning, Activity Console & Tiling Panes (`phase-4` / `v1.0.0`) | Completed |
-| **Phase 5** | Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5`) | Completed |
-| **Phase 6** | MCP Servers, Agent Skills & Built-in Defaults | Planned |
-| **Phase 7** | Smart Model Library & Full `ollama launch` Harness Suite | Planned |
-| **Phase 8** | Linux Desktop UX, Live Hardware Telemetry & Automation | Planned |
-| **Phase 9** | Ollama-Native Power Tools, Modelfile Studio & Remote Fleet | Planned |
-| **Phase 10** | Chat Evaluation, Structured Outputs, Local RAG & Voice | Planned |
-| **Phase 11** | Linux Packaging, Distribution & Enhanced GitHub CI/CD | Planned |
-| **Phase 12** | Auto-Updates & Session-Preserving Hot Reload | Planned |
-| **Phase 13** | Windows Support & Tag-Triggered Windows CI Builds | Planned |
-| **Phase 14** | macOS Support & Tag-Triggered macOS CI Builds | Planned |
-| **Phase 15** | Rust-Based Native Implementation | Planned |
+| **Phase 5** | Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5` / `last-electron-impl-commit`) | Completed |
+| **Phase 6** | **Rust-Based Native Implementation** *(Next Up)* | Planned |
+| **Phase 7** | MCP Servers, Agent Skills & Built-in Defaults | Planned |
+| **Phase 8** | Smart Model Library & Full `ollama launch` Harness Suite | Planned |
+| **Phase 9** | Linux Desktop UX, Live Hardware Telemetry & Automation | Planned |
+| **Phase 10** | Ollama-Native Power Tools, Modelfile Studio & Remote Fleet | Planned |
+| **Phase 11** | Chat Evaluation, Structured Outputs, Local RAG & Voice | Planned |
+| **Phase 12** | Linux Packaging, Distribution & Enhanced GitHub CI/CD (Version-Tag/`latest` Releases) | Planned |
+| **Phase 13** | Auto-Updates & Session-Preserving Hot Reload | Planned |
+| **Phase 14** | Windows Support & Tag-Triggered Windows CI Builds | Planned |
+| **Phase 15** | macOS Support & Tag-Triggered macOS CI Builds | Planned |
+| **Phase 16** | Docker / Podman Container Distribution & Docker Hub CI Builds | Planned |
 
 ---
 

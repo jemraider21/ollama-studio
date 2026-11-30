@@ -2,7 +2,7 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** Phase 5 Complete (Phases 0–5 shipped; Phases 6–15 planned) — see [ROADMAP.md](ROADMAP.md) for the full phase checklist and [docs/SPEC.md](docs/SPEC.md) for architecture & technical specs.
+> **Status:** Phase 5 Complete (Phases 0–5 shipped on Electron baseline `last-electron-impl-commit`; Phases 6–16 planned, starting with the Rust migration) — see [docs/ROADMAP.md](docs/ROADMAP.md) for the full phase checklist and [docs/SPEC.md](docs/SPEC.md) for architecture & technical specs.
 
 ## Key Features (Phases 0–5)
 
@@ -17,24 +17,25 @@ An open-source, Linux-first (Flatpak-ready) desktop application that brings an *
 
 ## Roadmap
 
-See **[ROADMAP.md](ROADMAP.md)** for the full task-by-task breakdown of every milestone.
+See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the full task-by-task breakdown of every milestone.
 
 - [x] **Phase 0 (`phase-0`) — Project Bootstrap & GitHub Setup:** Electron + React + TypeScript + Vite + Tailwind CSS v4 shell, Vitest, CI baseline, and Flatpak manifest skeleton.
 - [x] **Phase 1 (`phase-1`) — Ollama Core, Model Library & Discovery:** Zero-import local Ollama discovery, multi-host profiles, My Models, VRAM/RAM fit badges, Pull Queue, and pluggable Ollama Library / Hugging Face / Cloud AI providers.
 - [x] **Phase 2 (`phase-2`) — Chat Playground:** SQLite multi-session persistence, conversation branching, streaming Markdown/LaTeX/thinking blocks, attachments, and TTFT/tok/s telemetry.
 - [x] **Phase 3 (`phase-3`) — Projects & Harnesses Workspace:** Code & Work workspaces, embedded `xterm.js` + `node-pty` terminals with Flatpak host bridge, OpenCode / Hermes / Aider / Claude Code / custom harnesses, and ephemeral config injection.
 - [x] **Phase 4 (`phase-4` / `v1.0.0`) — Server & Proxy, Model Tuning, Activity Console & Tiling Panes:** Dedicated Loaded Models & Tuning view, inspecting `/api/*` + `/v1/*` proxy, LM Studio–style Developer Activity Console (`journalctl` tailing + JSON payloads), and drag-and-drop recursive split panes.
-- [x] **Phase 5 (`phase-5`) — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls:** 16 Dark/Light themes + live Custom Theme Editor, fonts, corner radius, global UI scaling (`85%`–`140%` + `Ctrl +/-/0`), 4-way nav rail, GitHub Ollama Linux runtime downloader, and `systemd` boot/service + power-user daemon tuning.
-- [ ] **Phase 6 — MCP Servers, Agent Skills & Built-in Defaults:** Settings-managed MCP servers (stdio & HTTP/SSE) and `SKILL.md` skills with built-in Web Search/Fetch, Filesystem, Git, starter skills, and native tool calling in Chat.
-- [ ] **Phase 7 — Smart Model Library & Full `ollama launch` Harness Suite:** LM Studio–style model groupings (LLM, Vision, Reasoning, Embedding, Reranker/Decision, Drafter), capability badges & multi-facet filters in My Models, plus built-in adapters for all `ollama launch` harnesses (Codex, OpenClaw, DeepSeek Harness, Droid, Pi/OMP, Cline, Goose).
-- [ ] **Phase 8 — Linux Desktop UX, Live Hardware Telemetry & Automation:** Command Palette (`Ctrl+K`), System Tray, Global Quick-Chat Overlay, live GPU/VRAM/thermal sparklines, Smart GPU Idle & Game-Mode Auto-Unload, and Profile Export/Import.
-- [ ] **Phase 9 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet:** Visual Modelfile Editor & Builder, local `.gguf` importer, Model Update Checker & `/api/push`, one-click PolicyKit `override.conf` apply, Disk/Cache Manager, and Remote SSH Tunnel Manager (`ssh -L`) with Multi-Host Failover.
-- [ ] **Phase 10 — Chat Evaluation, Structured Outputs, Local RAG & Voice:** Side-by-Side Model Compare ("Arena"), Benchmarks, Batch Prompt Runner (CSV/JSONL), Visual JSON Schema Builder, Local RAG via `/api/embed`, Offline Voice (STT/TTS), and Prompt Library.
-- [ ] **Phase 11 — Linux Packaging, Distribution & Enhanced GitHub CI/CD:** Enhanced `main` CI verification plus tag-triggered Linux release builds (Flatpak, AppImage, `.deb`, `.rpm`, `.tar.gz`), SHA-256 checksums, and Flathub readiness.
-- [ ] **Phase 12 — Auto-Updates & Session-Preserving Hot Reload:** Multi-source update checks (GitHub Releases & native channels) with UI hot-reload and seamless session/pane restoration so active workflows aren't interrupted.
-- [ ] **Phase 13 — Windows Support & Tag-Triggered Windows CI Builds:** Native Windows Ollama/ConPTY/GPU/startup integration, Linux-host Windows VM testing guide, and independent tag-triggered `windows-latest` NSIS/portable builds.
-- [ ] **Phase 14 — macOS Support & Tag-Triggered macOS CI Builds:** Native macOS Ollama/`launchd`/Apple Silicon Metal/Keychain integration, CI-driven verification & community testing guide, and independent tag-triggered `macos-latest` `.dmg`/`.zip` builds.
-- [ ] **Phase 15 — Rust-Based Native Implementation:** Porting backend subsystems to Rust (`ollama-studio-core`) and migrating the desktop shell (Tauri v2 or native Rust UI) with full cross-platform compatibility and zero-friction config/DB migration.
+- [x] **Phase 5 (`phase-5` / `last-electron-impl-commit`) — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls:** 16 Dark/Light themes + live Custom Theme Editor, fonts, corner radius, global UI scaling (`85%`–`140%` + `Ctrl +/-/0`), 4-way nav rail, GitHub Ollama Linux runtime downloader, and `systemd` boot/service + power-user daemon tuning.
+- [ ] **Phase 6 *(Next)* — Rust-Based Native Implementation:** Port backend subsystems to Rust (`ollama-studio-core`) and migrate the desktop shell (Tauri v2 or native Rust UI) with full Phase 0–5 parity and zero-friction XDG/SQLite/Flatpak compatibility.
+- [ ] **Phase 7 — MCP Servers, Agent Skills & Built-in Defaults:** Settings-managed MCP servers (stdio & HTTP/SSE) and `SKILL.md` skills with built-in Web Search/Fetch, Filesystem, Git, starter skills, and native tool calling in Chat.
+- [ ] **Phase 8 — Smart Model Library & Full `ollama launch` Harness Suite:** LM Studio–style model groupings (LLM, Vision, Reasoning, Embedding, Reranker/Decision, Drafter), capability badges & multi-facet filters in My Models, plus built-in adapters for all `ollama launch` harnesses (Codex, OpenClaw, DeepSeek Harness, Droid, Pi/OMP, Cline, Goose).
+- [ ] **Phase 9 — Linux Desktop UX, Live Hardware Telemetry & Automation:** Command Palette (`Ctrl+K`), System Tray, Global Quick-Chat Overlay, live GPU/VRAM/thermal sparklines, Smart GPU Idle & Game-Mode Auto-Unload, and Profile Export/Import.
+- [ ] **Phase 10 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet:** Visual Modelfile Editor & Builder, local `.gguf` importer, Model Update Checker & `/api/push`, one-click PolicyKit `override.conf` apply, Disk/Cache Manager, and Remote SSH Tunnel Manager (`ssh -L`) with Multi-Host Failover.
+- [ ] **Phase 11 — Chat Evaluation, Structured Outputs, Local RAG & Voice:** Side-by-Side Model Compare ("Arena"), Benchmarks, Batch Prompt Runner (CSV/JSONL), Visual JSON Schema Builder, Local RAG via `/api/embed`, Offline Voice (STT/TTS), and Prompt Library.
+- [ ] **Phase 12 — Linux Packaging, Distribution & Enhanced GitHub CI/CD:** Enhanced `main` verification CI, strict version-tag/`latest`-gated Linux artifact builds (Flatpak, AppImage, `.deb`, `.rpm`, `.tar.gz`), automatic `latest` tag pointer job, and automated GitHub Releases job.
+- [ ] **Phase 13 — Auto-Updates & Session-Preserving Hot Reload:** Multi-source update checks (GitHub Releases & distribution channels) with UI hot-reload and seamless session/pane restoration so active workflows aren't interrupted.
+- [ ] **Phase 14 — Windows Support & Tag-Triggered Windows CI Builds:** Native Windows Ollama/ConPTY/GPU/startup integration, Linux-host Windows VM testing guide, and independent version-tag `windows-latest` installer/portable builds.
+- [ ] **Phase 15 — macOS Support & Tag-Triggered macOS CI Builds:** Native macOS Ollama/`launchd`/Apple Silicon Metal/Keychain integration, CI-driven verification & community testing guide, and independent version-tag `macos-latest` `.dmg`/`.zip` builds.
+- [ ] **Phase 16 — Docker / Podman Container Distribution & Docker Hub CI Builds:** Containerized server + web UI (`Dockerfile` & `compose.yml`) compatible with Docker and rootless Podman (`podman-compose`), plus independent version-tag/`latest` multi-arch builds pushed to Docker Hub.
 
 ## Development
 
