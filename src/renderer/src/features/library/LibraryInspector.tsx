@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, Trash2 } from 'lucide-react';
+import { cn } from '@renderer/lib/cn';
 import { formatContextLength } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { CAPABILITY_BADGE_META } from './modelClassification';
 
 interface LibraryInspectorProps {
   onModelMutated: () => void;
@@ -87,14 +89,21 @@ export function LibraryInspector({ onModelMutated }: LibraryInspectorProps) {
         </div>
         {info.capabilities.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
-            {info.capabilities.map((cap) => (
-              <span
-                key={cap}
-                className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]"
-              >
-                {cap}
-              </span>
-            ))}
+            {info.capabilities.map((cap) => {
+              const meta = CAPABILITY_BADGE_META[cap.toLowerCase()];
+              return (
+                <span
+                  key={cap}
+                  className={cn(
+                    'rounded border px-1.5 py-0.5 text-[10px] font-medium',
+                    meta?.className ??
+                      'border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  )}
+                >
+                  {meta?.label ?? cap}
+                </span>
+              );
+            })}
           </div>
         )}
       </div>

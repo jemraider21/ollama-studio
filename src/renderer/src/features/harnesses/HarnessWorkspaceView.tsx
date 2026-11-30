@@ -89,6 +89,8 @@ export function HarnessWorkspaceView({
   const selectedModel = useAppStore((s) => s.selectedModel);
   const selectedHarnessId = useAppStore((s) => s.selectedHarnessId);
   const setSelectedHarnessId = useAppStore((s) => s.setSelectedHarnessId);
+  const harnessLaunchMode = useAppStore((s) => s.harnessLaunchMode);
+  const setHarnessLaunchMode = useAppStore((s) => s.setHarnessLaunchMode);
   const activePtySessionId = useAppStore((s) => s.activePtySessionId);
   const setActivePtySessionId = useAppStore((s) => s.setActivePtySessionId);
   const addPtySession = useAppStore((s) => s.addPtySession);
@@ -235,6 +237,15 @@ export function HarnessWorkspaceView({
     const providerId = selectedModel?.providerId ?? 'ollama-host:local-default';
     const modelId = selectedModel?.id ?? '';
 
+    const isOllamaProvider = providerId.startsWith('ollama-host:');
+    const targetHarness = harnesses.find((h) => h.id === targetHarnessId);
+    const effectiveLaunchMode =
+      harnessLaunchMode === 'ollama-launch' &&
+      isOllamaProvider &&
+      Boolean(targetHarness?.ollamaLaunchName)
+        ? 'ollama-launch'
+        : 'direct';
+
     setLaunching(true);
     setLaunchError(null);
     try {
@@ -243,7 +254,8 @@ export function HarnessWorkspaceView({
         harnessId: targetHarnessId,
         providerId,
         modelId,
-        hostId: selectedModel?.hostId
+        hostId: selectedModel?.hostId,
+        launchMode: effectiveLaunchMode
       });
       addPtySession(session);
 
@@ -604,6 +616,40 @@ export function HarnessWorkspaceView({
               );
             })}
           </select>
+
+          {/* Optional `ollama launch` Passthrough Toggle (when harness + Ollama host support it) */}
+          {activeHarness?.ollamaLaunchName &&
+            (!selectedModel || selectedModel.providerId.startsWith('ollama-host:')) && (
+              <div
+                title="Choose between direct ephemeral environment launch (with full Studio MCP/Skills injection) or `ollama launch <tool> --model <tag>` passthrough"
+                className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setHarnessLaunchMode('direct')}
+                  className={cn(
+                    'rounded px-2 py-0.5 font-medium transition-colors',
+                    harnessLaunchMode === 'direct'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  Direct
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHarnessLaunchMode('ollama-launch')}
+                  className={cn(
+                    'rounded px-2 py-0.5 font-mono text-[10px] font-medium transition-colors',
+                    harnessLaunchMode === 'ollama-launch'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  ollama launch
+                </button>
+              </div>
+            )}
 
           <button
             type="button"

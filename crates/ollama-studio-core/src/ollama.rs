@@ -17,10 +17,10 @@ use tokio_util::sync::CancellationToken;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Child;
@@ -364,6 +364,188 @@ struct RawTagsResponse {
     models: Option<Vec<RawTagModel>>,
 }
 
+static SHOW_METADATA_CACHE: OnceLock<Mutex<HashMap<String, OllamaModelShowInfo>>> =
+    OnceLock::new();
+
+fn show_cache() -> &'static Mutex<HashMap<String, OllamaModelShowInfo>> {
+    SHOW_METADATA_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn classify_model_metadata(
+    name: &str,
+    details: &OllamaModelDetails,
+    show: Option<&OllamaModelShowInfo>,
+) -> (Vec<String>, String, bool, Option<u64>, Option<String>) {
+    let lower_name = name.to_ascii_lowercase();
+    let base_name = lower_name.split(':').next().unwrap_or(&lower_name);
+    let family_lower = details
+        .family
+        .as_deref()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let families_lower: Vec<String> = details
+        .families
+        .as_ref()
+        .map(|list| list.iter().map(|f| f.to_ascii_lowercase()).collect())
+        .unwrap_or_default();
+    let arch_lower = show
+        .and_then(|s| s.architecture.as_deref())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let mut caps: BTreeSet<String> = BTreeSet::new();
+    if let Some(s) = show {
+        for c in &s.capabilities {
+            let trimmed = c.trim().to_ascii_lowercase();
+            if !trimmed.is_empty() {
+                caps.insert(trimmed);
+            }
+        }
+    }
+
+    // Detect embedding models
+    let is_embedding_name = base_name.contains("embed")
+        || base_name.contains("bge-m3")
+        || base_name.contains("bge-large")
+        || base_name.contains("bge-small")
+        || base_name.contains("bge-base")
+        || base_name.contains("all-minilm")
+        || base_name.contains("nomic-embed")
+        || base_name.contains("mxbai-embed")
+        || base_name.contains("snowflake-arctic-embed")
+        || base_name.contains("paraphrase-multilingual");
+    let is_embedding_arch = matches!(
+        arch_lower.as_str(),
+        "bert" | "nomic-bert" | "xlm-roberta" | "jina-bert-v2"
+    ) || matches!(family_lower.as_str(), "bert" | "nomic-bert");
+    if is_embedding_name || is_embedding_arch {
+        caps.insert("embedding".to_string());
+    }
+
+    // Detect reranker / decision / safety-classifier models
+    let is_reranker = base_name.contains("rerank")
+        || base_name.contains("cross-encoder")
+        || base_name.contains("decision")
+        || base_name.contains("shieldgemma")
+        || base_name.contains("llama-guard")
+        || base_name.contains("granite-guardian");
+    if is_reranker {
+        caps.insert("reranker".to_string());
+    }
+
+    // Detect speculative drafter models
+    let is_drafter = base_name.contains("draft")
+        || base_name.contains("speculative")
+        || base_name.contains("-eagle")
+        || base_name.contains("-medusa");
+    if is_drafter {
+        caps.insert("drafter".to_string());
+    }
+
+    // Detect vision / multimodal capability
+    let has_vision_family = families_lower.iter().any(|f| {
+        matches!(
+            f.as_str(),
+            "clip"
+                | "mllama"
+                | "llava"
+                | "qwen2vl"
+                | "qwen25vl"
+                | "qwen3vl"
+                | "minicpmv"
+                | "mistral3"
+                | "gemma3"
+                | "gemma4"
+        ) || f.contains("vision")
+            || f.contains("vl")
+    });
+    let has_vision_name = base_name.contains("llava")
+        || base_name.contains("-vl")
+        || base_name.contains("vision")
+        || base_name.contains("minicpm-v")
+        || base_name.contains("moondream")
+        || base_name.contains("bakllava")
+        || base_name.contains("pixtral");
+    if has_vision_family || has_vision_name {
+        caps.insert("vision".to_string());
+    }
+
+    // Detect thinking / reasoning capability
+    let has_reasoning_name = base_name.contains("deepseek-r1")
+        || base_name.contains("qwq")
+        || base_name.contains("reasoning")
+        || base_name.contains("thinking")
+        || base_name.contains("cogito")
+        || base_name.contains("magistral")
+        || base_name.contains("gpt-oss")
+        || base_name.contains("openthinker")
+        || base_name.contains("marco-o1");
+    if caps.contains("thinking") || has_reasoning_name {
+        caps.insert("reasoning".to_string());
+        if has_reasoning_name && !caps.contains("thinking") {
+            caps.insert("thinking".to_string());
+        }
+    }
+
+    // Detect coding / FIM capability
+    let has_code_name = base_name.contains("coder")
+        || base_name.contains("codellama")
+        || base_name.contains("starcoder")
+        || base_name.contains("codestral")
+        || base_name.contains("devstral")
+        || base_name.contains("codegemma")
+        || base_name.contains("codeqwen")
+        || base_name.contains("qwen3-coder");
+    if caps.contains("insert") || has_code_name {
+        caps.insert("code".to_string());
+    }
+
+    // Detect tuned variant (baked custom parameters or derived parent model)
+    let has_parent = details
+        .parent_model
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|p| !p.is_empty() && p != name);
+    let has_baked_tuning = show.is_some_and(|s| {
+        s.tuned_num_ctx.is_some() || s.tuned_temperature.is_some() || s.tuned_num_gpu.is_some()
+    });
+    let is_tuned_name = lower_name.contains("-tuned")
+        || lower_name.ends_with("-32k")
+        || lower_name.ends_with("-64k")
+        || lower_name.ends_with("-128k")
+        || lower_name.ends_with("-256k");
+    let is_tuned = has_parent || (has_baked_tuning && (has_parent || is_tuned_name)) || is_tuned_name;
+    if is_tuned {
+        caps.insert("tuned".to_string());
+    }
+
+    // Determine primary LM Studio–style role
+    let role = if caps.contains("reranker") {
+        "reranker"
+    } else if caps.contains("drafter") {
+        "drafter"
+    } else if caps.contains("embedding") && !caps.contains("completion") && !caps.contains("tools") {
+        "embedding"
+    } else if caps.contains("vision") {
+        "vision"
+    } else if caps.contains("thinking") || caps.contains("reasoning") {
+        "reasoning"
+    } else {
+        "llm"
+    };
+
+    let context_length = show.and_then(|s| s.tuned_num_ctx.or(s.context_length));
+    let architecture = show.and_then(|s| s.architecture.clone());
+
+    (
+        caps.into_iter().collect(),
+        role.to_string(),
+        is_tuned,
+        context_length,
+        architecture,
+    )
+}
+
 pub async fn list_ollama_models(
     client: &reqwest::Client,
     hardware: &HardwareInfo,
@@ -383,23 +565,67 @@ pub async fn list_ollama_models(
         return Err(anyhow!("Failed to list models: HTTP {}", resp.status()));
     }
     let data: RawTagsResponse = resp.json().await?;
-    Ok(data
-        .models
-        .unwrap_or_default()
+    let raw_items = data.models.unwrap_or_default();
+
+    // Enrich installed models concurrently with digest-cached /api/show metadata
+    let enriched: Vec<(RawTagModel, Option<OllamaModelShowInfo>)> =
+        futures_util::stream::iter(raw_items.into_iter().map(|item| {
+            let client = client.clone();
+            let target = target.clone();
+            let headers = headers.cloned();
+            async move {
+                let digest = item.digest.as_deref().unwrap_or("");
+                let cache_key = format!("{target}|{}|{digest}", item.name);
+                if let Ok(guard) = show_cache().lock() {
+                    if let Some(cached) = guard.get(&cache_key) {
+                        return (item, Some(cached.clone()));
+                    }
+                }
+                let fetched = tokio::time::timeout(
+                    Duration::from_secs(3),
+                    show_ollama_model(&client, &item.name, Some(&target), headers.as_ref()),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok);
+                if let Some(ref info) = fetched {
+                    if let Ok(mut guard) = show_cache().lock() {
+                        if guard.len() > 512 {
+                            guard.clear();
+                        }
+                        guard.insert(cache_key, info.clone());
+                    }
+                }
+                (item, fetched)
+            }
+        }))
+        .buffered(8)
+        .collect()
+        .await;
+
+    Ok(enriched
         .into_iter()
-        .map(|item| {
+        .map(|(item, show)| {
             let size = item.size.unwrap_or(0);
             let source = infer_model_source(&item.name).to_string();
             let fit = estimate_memory_fit(Some(size), hardware);
+            let details = item.details.unwrap_or_default();
+            let (capabilities, role, is_tuned, context_length, architecture) =
+                classify_model_metadata(&item.name, &details, show.as_ref());
             InstalledOllamaModel {
                 model: item.model.unwrap_or_else(|| item.name.clone()),
                 name: item.name,
                 modified_at: item.modified_at.unwrap_or_default(),
                 size,
                 digest: item.digest.unwrap_or_default(),
-                details: item.details.unwrap_or_default(),
+                details,
                 source,
                 fit,
+                capabilities,
+                role: Some(role),
+                is_tuned_variant: Some(is_tuned),
+                context_length,
+                architecture,
             }
         })
         .collect())
@@ -2090,5 +2316,65 @@ mod tests {
         assert_eq!(info.tuned_num_gpu, Some(99));
         assert_eq!(info.context_length, Some(131072));
         assert_eq!(info.architecture.as_deref(), Some("qwen2"));
+    }
+
+    #[test]
+    fn classifies_model_roles_and_capabilities() {
+        let empty_details = OllamaModelDetails::default();
+
+        // 1. Embedding model
+        let emb_show = parse_show_model_response(
+            "nomic-embed-text:latest",
+            &json!({
+                "capabilities": ["embedding"],
+                "model_info": { "general.architecture": "nomic-bert" }
+            }),
+        );
+        let (caps, role, tuned, _, _) =
+            classify_model_metadata("nomic-embed-text:latest", &empty_details, Some(&emb_show));
+        assert_eq!(role, "embedding");
+        assert!(caps.contains(&"embedding".to_string()));
+        assert!(!tuned);
+
+        // 2. Multimodal Vision + Tools + Thinking + Tuned variant
+        let vision_show = parse_show_model_response(
+            "gemma4:26b-64k",
+            &json!({
+                "parameters": "num_ctx 65536\n",
+                "capabilities": ["completion", "vision", "tools", "thinking"],
+                "model_info": { "general.architecture": "gemma4", "gemma4.context_length": 131072u64 }
+            }),
+        );
+        let (caps, role, tuned, ctx, _) =
+            classify_model_metadata("gemma4:26b-64k", &empty_details, Some(&vision_show));
+        assert_eq!(role, "vision");
+        assert!(caps.contains(&"vision".to_string()));
+        assert!(caps.contains(&"tools".to_string()));
+        assert!(caps.contains(&"thinking".to_string()));
+        assert!(caps.contains(&"reasoning".to_string()));
+        assert!(caps.contains(&"tuned".to_string()));
+        assert!(tuned);
+        assert_eq!(ctx, Some(65536));
+
+        // 3. Reasoning model
+        let (_, role, _, _, _) =
+            classify_model_metadata("deepseek-r1:14b", &empty_details, None);
+        assert_eq!(role, "reasoning");
+
+        // 4. Reranker / Decision model
+        let (_, role, _, _, _) =
+            classify_model_metadata("bge-reranker-v2-m3:latest", &empty_details, None);
+        assert_eq!(role, "reranker");
+
+        // 5. Speculative drafter model
+        let (_, role, _, _, _) =
+            classify_model_metadata("qwen2.5-draft:0.5b", &empty_details, None);
+        assert_eq!(role, "drafter");
+
+        // 6. Standard coding LLM
+        let (caps, role, _, _, _) =
+            classify_model_metadata("qwen2.5-coder:7b", &empty_details, None);
+        assert_eq!(role, "llm");
+        assert!(caps.contains(&"code".to_string()));
     }
 }

@@ -358,8 +358,9 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             built_in: true,
             modes: vec!["pty".into(), "structured".into()],
             binary: "opencode".to_string(),
+            alternate_binaries: vec![],
             detect_args: vec!["--version".into()],
-            install_hint: "curl -fsSL https://opencode.ai/install | bash".to_string(),
+            install_hint: "curl -fsSL https://opencode.ai/install | bash   # or: ollama launch opencode".to_string(),
             args_template: vec![],
             env_template: HashMap::from([
                 ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
@@ -369,6 +370,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             ]),
             supports_project_config_sync: true,
             project_config_file: Some("opencode.json".into()),
+            ollama_launch_name: Some("opencode".into()),
         },
         HarnessDefinition {
             id: "hermes".to_string(),
@@ -377,6 +379,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             built_in: true,
             modes: vec!["pty".into()],
             binary: "hermes".to_string(),
+            alternate_binaries: vec![],
             detect_args: vec!["--version".into()],
             install_hint: "pip install hermes-agent   # or: ollama launch hermes".to_string(),
             args_template: vec![],
@@ -391,6 +394,191 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             ]),
             supports_project_config_sync: false,
             project_config_file: None,
+            ollama_launch_name: Some("hermes".into()),
+        },
+        HarnessDefinition {
+            id: "claude-code".to_string(),
+            name: "Claude Code".to_string(),
+            description: "Agentic coding CLI supporting Anthropic Cloud API and Ollama Anthropic-compatible endpoints.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "claude".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "npm install -g @anthropic-ai/claude-code   # or: ollama launch claude".to_string(),
+            args_template: vec!["--model".into(), "{{model}}".into()],
+            env_template: HashMap::from([
+                ("ANTHROPIC_BASE_URL".into(), "{{anthropicBaseUrl}}".into()),
+                ("ANTHROPIC_API_KEY".into(), "{{apiKey}}".into()),
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("claude".into()),
+        },
+        HarnessDefinition {
+            id: "codex".to_string(),
+            name: "Codex CLI".to_string(),
+            description: "OpenAI terminal coding agent supporting OpenAI Cloud and local Ollama OpenAI-compatible models.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "codex".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "npm install -g @openai/codex   # or: ollama launch codex".to_string(),
+            args_template: vec!["--model".into(), "{{model}}".into()],
+            env_template: HashMap::from([
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+                ("CODEX_MODEL".into(), "{{model}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("codex".into()),
+        },
+        HarnessDefinition {
+            id: "openclaw".to_string(),
+            name: "OpenClaw".to_string(),
+            description: "Autonomous open-source personal & developer agent with tool use, skills, and Ollama integration.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "openclaw".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "npm install -g openclaw   # or: ollama launch openclaw".to_string(),
+            args_template: vec![],
+            env_template: HashMap::from([
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+                ("OPENCLAW_MODEL".into(), "{{model}}".into()),
+                ("OPENCLAW_PROVIDER".into(), "{{genericProvider}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("openclaw".into()),
+        },
+        HarnessDefinition {
+            id: "dsh".to_string(),
+            name: "DeepSeek Harness (dsh)".to_string(),
+            description: "DeepSeek agentic coding shell harness built for reasoning and coding models over local Ollama or cloud APIs.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "dsh".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "pip install deepseek-harness   # or: ollama launch dsh".to_string(),
+            args_template: vec!["--model".into(), "{{model}}".into()],
+            env_template: HashMap::from([
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+                ("DEEPSEEK_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("DEEPSEEK_API_KEY".into(), "{{apiKey}}".into()),
+                ("DSH_MODEL".into(), "{{model}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("dsh".into()),
+        },
+        HarnessDefinition {
+            id: "droid".to_string(),
+            name: "Factory Droid".to_string(),
+            description: "Factory CLI coding agent supporting local Ollama endpoints and frontier cloud providers.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "droid".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "curl -fsSL https://app.factory.ai/cli | sh   # or: ollama launch droid".to_string(),
+            args_template: vec!["--model".into(), "{{model}}".into()],
+            env_template: HashMap::from([
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+                ("ANTHROPIC_BASE_URL".into(), "{{anthropicBaseUrl}}".into()),
+                ("ANTHROPIC_API_KEY".into(), "{{apiKey}}".into()),
+                ("DROID_MODEL".into(), "{{model}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("droid".into()),
+        },
+        HarnessDefinition {
+            id: "pi".to_string(),
+            name: "Pi / Oh My Pi".to_string(),
+            description: "Minimal, extensible terminal coding agent supporting both `pi` and `omp` binaries with local Ollama.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "pi".to_string(),
+            alternate_binaries: vec!["omp".into()],
+            detect_args: vec!["--version".into()],
+            install_hint: "npm install -g @mariozechner/pi-coding-agent   # or: ollama launch pi".to_string(),
+            args_template: vec![
+                "--provider".into(),
+                "{{genericProvider}}".into(),
+                "--model".into(),
+                "{{model}}".into(),
+            ],
+            env_template: HashMap::from([
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+                ("ANTHROPIC_BASE_URL".into(), "{{anthropicBaseUrl}}".into()),
+                ("ANTHROPIC_API_KEY".into(), "{{apiKey}}".into()),
+                ("PI_PROVIDER".into(), "{{genericProvider}}".into()),
+                ("PI_MODEL".into(), "{{model}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("pi".into()),
+        },
+        HarnessDefinition {
+            id: "cline".to_string(),
+            name: "Cline CLI".to_string(),
+            description: "Autonomous coding agent CLI with file editing, terminal execution, and local Ollama support.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "cline".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "npm install -g cline   # or: ollama launch cline".to_string(),
+            args_template: vec!["--model".into(), "{{model}}".into()],
+            env_template: HashMap::from([
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OLLAMA_BASE_URL".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+                ("CLINE_PROVIDER".into(), "{{genericProvider}}".into()),
+                ("CLINE_MODEL".into(), "{{model}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("cline".into()),
+        },
+        HarnessDefinition {
+            id: "goose".to_string(),
+            name: "Goose".to_string(),
+            description: "Block's open-source local AI developer agent with native MCP extensions and Ollama support.".to_string(),
+            built_in: true,
+            modes: vec!["pty".into()],
+            binary: "goose".to_string(),
+            alternate_binaries: vec![],
+            detect_args: vec!["--version".into()],
+            install_hint: "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash   # or: ollama launch goose".to_string(),
+            args_template: vec!["session".into()],
+            env_template: HashMap::from([
+                ("GOOSE_PROVIDER".into(), "{{gooseProvider}}".into()),
+                ("GOOSE_MODEL".into(), "{{model}}".into()),
+                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
+                ("OPENAI_HOST".into(), "{{baseUrl}}".into()),
+                ("OPENAI_BASE_URL".into(), "{{baseUrl}}".into()),
+                ("OPENAI_API_KEY".into(), "{{apiKey}}".into()),
+            ]),
+            supports_project_config_sync: false,
+            project_config_file: None,
+            ollama_launch_name: Some("goose".into()),
         },
         HarnessDefinition {
             id: "aider".to_string(),
@@ -399,6 +587,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             built_in: true,
             modes: vec!["pty".into()],
             binary: "aider".to_string(),
+            alternate_binaries: vec![],
             detect_args: vec!["--version".into()],
             install_hint: "pipx install aider-chat".to_string(),
             args_template: vec!["--model".into(), "{{aiderModel}}".into()],
@@ -409,24 +598,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             ]),
             supports_project_config_sync: false,
             project_config_file: None,
-        },
-        HarnessDefinition {
-            id: "claude-code".to_string(),
-            name: "Claude Code".to_string(),
-            description: "Agentic coding CLI supporting Anthropic Cloud API and Ollama Anthropic-compatible endpoints.".to_string(),
-            built_in: true,
-            modes: vec!["pty".into()],
-            binary: "claude".to_string(),
-            detect_args: vec!["--version".into()],
-            install_hint: "npm install -g @anthropic-ai/claude-code".to_string(),
-            args_template: vec!["--model".into(), "{{model}}".into()],
-            env_template: HashMap::from([
-                ("ANTHROPIC_BASE_URL".into(), "{{anthropicBaseUrl}}".into()),
-                ("ANTHROPIC_API_KEY".into(), "{{apiKey}}".into()),
-                ("OLLAMA_HOST".into(), "{{ollamaUrl}}".into()),
-            ]),
-            supports_project_config_sync: false,
-            project_config_file: None,
+            ollama_launch_name: None,
         },
         HarnessDefinition {
             id: "shell".to_string(),
@@ -435,6 +607,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             built_in: true,
             modes: vec!["pty".into()],
             binary: "bash".to_string(),
+            alternate_binaries: vec![],
             detect_args: vec!["--version".into()],
             install_hint: "Pre-installed on Linux".to_string(),
             args_template: vec!["-l".into()],
@@ -446,6 +619,7 @@ pub fn builtin_harnesses() -> Vec<HarnessDefinition> {
             ]),
             supports_project_config_sync: false,
             project_config_file: None,
+            ollama_launch_name: None,
         },
     ]
 }
@@ -590,11 +764,82 @@ pub fn build_harness_launch_spec(
     } else {
         "openai"
     };
+    let generic_provider = if is_ollama {
+        "ollama"
+    } else if ctx.provider_type == "anthropic" {
+        "anthropic"
+    } else if ctx.provider_type == "google-gemini" {
+        "google"
+    } else if ctx.provider_type == "openrouter" {
+        "openrouter"
+    } else {
+        "openai"
+    };
+    let goose_provider = if is_ollama {
+        "ollama"
+    } else if ctx.provider_type == "anthropic" {
+        "anthropic"
+    } else if ctx.provider_type == "google-gemini" {
+        "google"
+    } else if ctx.provider_type == "openrouter" {
+        "openrouter"
+    } else {
+        "openai"
+    };
+
+    // Optional direct `ollama launch <tool> --model <tag>` passthrough mode
+    if ctx.launch_mode.as_deref() == Some("ollama-launch") && is_ollama {
+        if let Some(ref launch_tool) = harness.ollama_launch_name {
+            let mut args = vec!["launch".to_string(), launch_tool.clone()];
+            if !ctx.model_id.trim().is_empty() {
+                args.push("--model".to_string());
+                args.push(ctx.model_id.clone());
+            }
+            let mut env = HashMap::new();
+            env.insert("OLLAMA_HOST".into(), ctx.ollama_url.clone());
+            env.insert("OLLAMA_STUDIO_MODEL".into(), ctx.model_id.clone());
+            env.insert("OLLAMA_STUDIO_PROVIDER".into(), ctx.provider_name.clone());
+            if let Some(ref tuning) = ctx.model_tuning {
+                if tuning.num_ctx > 0 {
+                    let s = tuning.num_ctx.to_string();
+                    env.insert("OLLAMA_CONTEXT_LENGTH".into(), s.clone());
+                    env.insert("OLLAMA_NUM_CTX".into(), s);
+                }
+            }
+            if let Some(ref mcp_path) = ctx.mcp_skills.mcp_config_path {
+                env.insert("OLLAMA_STUDIO_MCP_CONFIG".into(), mcp_path.clone());
+            }
+            if let Some(ref bridge_url) = ctx.mcp_skills.mcp_bridge_url {
+                env.insert("OLLAMA_STUDIO_MCP_BRIDGE_URL".into(), bridge_url.clone());
+            }
+            if let Some(ref skills_file) = ctx.mcp_skills.skills_file_path {
+                env.insert("OLLAMA_STUDIO_SKILLS_FILE".into(), skills_file.clone());
+            }
+            if let Some(ref skills_dir) = ctx.mcp_skills.skills_dir_path {
+                env.insert("OLLAMA_STUDIO_SKILLS_DIR".into(), skills_dir.clone());
+            }
+            if let Some(ref extra) = ctx.extra_env {
+                for (k, v) in extra {
+                    if !k.trim().is_empty() {
+                        env.insert(k.trim().to_string(), v.clone());
+                    }
+                }
+            }
+            return HarnessLaunchSpec {
+                command: "ollama".to_string(),
+                args,
+                env,
+                cwd: ctx.project_dir.clone(),
+            };
+        }
+    }
 
     let vars: HashMap<String, String> = HashMap::from([
         ("model".into(), ctx.model_id.clone()),
         ("aiderModel".into(), aider_model),
         ("hermesProvider".into(), hermes_provider.into()),
+        ("genericProvider".into(), generic_provider.into()),
+        ("gooseProvider".into(), goose_provider.into()),
         ("baseUrl".into(), ctx.base_url.clone()),
         ("ollamaUrl".into(), ctx.ollama_url.clone()),
         ("anthropicBaseUrl".into(), anthropic_base_url),
@@ -694,6 +939,15 @@ pub fn build_harness_launch_spec(
                 args.push(skills_prompt.clone());
             }
         }
+    }
+
+    if harness.id == "codex" && is_ollama {
+        args.extend([
+            "-c".to_string(),
+            "model_provider=\"ollama\"".to_string(),
+            "-c".to_string(),
+            format!("model_providers.ollama.base_url=\"{}\"", ctx.base_url),
+        ]);
     }
 
     if harness.id == "aider" {
@@ -876,6 +1130,7 @@ impl HarnessRegistry {
             built_in: false,
             modes: vec!["pty".into()],
             binary: bin.clone(),
+            alternate_binaries: vec![],
             detect_args: input
                 .detect_args
                 .filter(|v| !v.is_empty())
@@ -897,6 +1152,7 @@ impl HarnessRegistry {
             }),
             supports_project_config_sync: false,
             project_config_file: None,
+            ollama_launch_name: None,
         };
 
         if let Some(pos) = customs.iter().position(|c| c.id == id) {
@@ -998,7 +1254,15 @@ impl HarnessRegistry {
 
         let mut results = Vec::new();
         for h in targets {
-            let bin_path = resolve_host_binary_path(&h.binary).await;
+            let mut bin_path = resolve_host_binary_path(&h.binary).await;
+            if bin_path.is_none() {
+                for alt in &h.alternate_binaries {
+                    if let Some(found) = resolve_host_binary_path(alt).await {
+                        bin_path = Some(found);
+                        break;
+                    }
+                }
+            }
             let Some(bp) = bin_path else {
                 results.push(HarnessHealthInfo {
                     harness_id: h.id,
@@ -1352,6 +1616,7 @@ mod tests {
             model_tuning: None,
             extra_env: None,
             config_mode: "ephemeral".into(),
+            launch_mode: None,
             mcp_skills: crate::types::HarnessMcpSkillsBundle::default(),
         };
 
@@ -1396,6 +1661,32 @@ mod tests {
             oc_cfg.pointer("/instructions/0").and_then(|v| v.as_str()),
             Some("/tmp/bundle/skills.md")
         );
+
+        // Verify all Phase 8 `ollama launch` harnesses exist with ephemeral env & passthrough support
+        for id in ["codex", "openclaw", "dsh", "droid", "pi", "cline", "goose"] {
+            let h = harnesses
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap_or_else(|| panic!("Missing built-in harness {id}"));
+            let direct = build_harness_launch_spec(h, &ctx);
+            assert_eq!(direct.command, h.binary);
+            assert_eq!(direct.env.get("OLLAMA_HOST"), Some(&ctx.ollama_url));
+
+            let mut passthrough_ctx = ctx.clone();
+            passthrough_ctx.launch_mode = Some("ollama-launch".into());
+            let pt = build_harness_launch_spec(h, &passthrough_ctx);
+            assert_eq!(pt.command, "ollama");
+            assert_eq!(
+                pt.args,
+                vec![
+                    "launch",
+                    h.ollama_launch_name.as_deref().unwrap(),
+                    "--model",
+                    "gemma4:26b-64k"
+                ]
+            );
+            assert_eq!(pt.env.get("OLLAMA_HOST"), Some(&ctx.ollama_url));
+        }
     }
 
     #[test]

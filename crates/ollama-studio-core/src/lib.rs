@@ -307,6 +307,7 @@ impl StudioCore {
                 model_tuning,
                 extra_env: project.extra_env,
                 config_mode: project.config_mode,
+                launch_mode: input.launch_mode.clone(),
                 mcp_skills,
             });
         }
@@ -344,6 +345,7 @@ impl StudioCore {
             model_tuning: project.model_tuning,
             extra_env: project.extra_env,
             config_mode: project.config_mode,
+            launch_mode: input.launch_mode.clone(),
             mcp_skills,
         })
     }

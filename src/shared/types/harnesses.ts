@@ -2,6 +2,7 @@ import type { OllamaModelTuningParams } from './ollama';
 
 export type HarnessInteractionMode = 'pty' | 'structured';
 export type HarnessConfigMode = 'ephemeral' | 'project-file';
+export type HarnessLaunchMode = 'direct' | 'ollama-launch';
 export type ProjectKind = 'code' | 'work';
 export type AgentActivityStatus = 'working' | 'needs-attention' | 'idle' | 'exited';
 
@@ -12,12 +13,14 @@ export interface HarnessDefinition {
   builtIn: boolean;
   modes: HarnessInteractionMode[];
   binary: string;
+  alternateBinaries?: string[];
   detectArgs: string[];
   installHint: string;
   argsTemplate: string[];
   envTemplate: Record<string, string>;
   supportsProjectConfigSync: boolean;
   projectConfigFile?: string;
+  ollamaLaunchName?: string;
 }
 
 export interface SaveCustomHarnessInput {
@@ -126,6 +129,7 @@ export interface LaunchHarnessPtyInput {
   providerId: string;
   modelId: string;
   hostId?: string;
+  launchMode?: HarnessLaunchMode;
   cols?: number;
   rows?: number;
 }

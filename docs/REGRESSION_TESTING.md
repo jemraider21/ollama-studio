@@ -1,6 +1,6 @@
 # Ollama Studio regression testing
 
-Use this runbook for the implemented features in [roadmap phases 0–7](ROADMAP.md). Phase numbers identify when a feature was introduced. Run the phase 0–5 workflows in the native application as part of phase 6 parity testing. The current Flatpak manifest packages the Electron baseline. Phases 8 onward enter this checklist as their features ship.
+Use this runbook for the implemented features in [roadmap phases 0–8](ROADMAP.md). Phase numbers identify when a feature was introduced. Run the phase 0–5 workflows in the native application as part of phase 6 parity testing. The current Flatpak manifest packages the Electron baseline. Phases 9 onward enter this checklist as their features ship.
 
 ## Set up the run
 
@@ -166,6 +166,23 @@ for line in sys.stdin:
     else:
         response["error"] = {"code": -32601, "message": "Unsupported or uninitialized"}
     print(json.dumps(response), flush=True)
+```
+
+## Phase 8 — Smart Model Library and `ollama launch` harness suite
+
+| ID | Action | Expected observation |
+|---|---|---|
+| 8.1 | Populate an Ollama host with at least one multimodal/vision model, one text-embedding model (e.g. `nomic-embed-text`), one standard or coding LLM, and one tuned alias (e.g. `-32k` or baked `num_ctx`). In **My Models**, switch between **By Type**, **By Family**, and **Flat** views, collapse and re-expand a group header, and click **Refresh**. | Models group under their expected LM Studio–style roles (**LLM**, **Vision / Multimodal**, **Reasoning / Thinking**, **Text Embedding**, **Reranker / Decision**, **Drafter / Speculative**) and normalized families. Group model counts and disk subtotals sum to the library total. Repeated refreshes reuse digest-cached `/api/show` metadata and stay responsive even if a single model inspection fails. |
+| 8.2 | Compare inline capability tags (`Vision`, `Tools`, `Thinking`, `Reasoning`, `Embedding`, `Code`, `Completion`, `Tuned Variant`) on each row and in the right-hand **Model Inspector** against `ollama show MODEL`. Toggle single and combined multi-select filter pills (e.g. `Vision` + `Tools`, `Loaded Only`, `Fits in VRAM`, `Tuned Variants`) with and without text search, click **Clear**, then click **Use** on a model. | Displayed badges agree with `/api/show` and architecture heuristics. Multi-select filters apply AND semantics, pill counts match the installed list, impossible combinations show the recoverable empty-filter state, **Clear** restores the full list, and **Use** retains the model's resolved capabilities on the active selection. |
+| 8.3 | Open **Projects & Harnesses** and refresh **Harness Health**. Inspect all built-in harnesses, including **Codex CLI**, **OpenClaw**, **DeepSeek Harness (`dsh`)**, **Factory Droid**, **Pi / Oh My Pi**, **Cline CLI**, and **Goose**. In **Direct** mode, inspect launch previews against a local Ollama model, an active inspecting proxy, and a Cloud provider. Test **Pi / Oh My Pi** detection when only `omp` (not `pi`) is on `PATH`. | All 12 built-in harnesses appear with accurate installed status, versions, and install hints. Each adapter injects its dedicated ephemeral environment variables (`CODEX_MODEL`, `OPENCLAW_MODEL`, `DSH_MODEL`, `DROID_MODEL`, `PI_MODEL`, `CLINE_MODEL`, `GOOSE_PROVIDER`/`GOOSE_MODEL`), proxy-aware endpoints, and masked secrets. Codex CLI passes local Ollama provider config overrides only for Ollama hosts. **Pi / Oh My Pi** resolves and launches `omp` when `pi` is absent. |
+| 8.4 | With an Ollama model selected, choose a harness supporting `ollama launch` (e.g. OpenCode, Claude Code, Hermes, Codex CLI, or Goose), toggle **Direct** → **`ollama launch`** in the harness toolbar, and inspect **Launch Preview**. Switch to a Cloud provider model or **Project Shell**. Launch an installed harness (or a disposable `ollama` shim) in `ollama launch` mode with a tuned model alias and active MCP/Skills. | The `ollama launch` toggle appears only for compatible harnesses on an Ollama host and falls back to **Direct** for Cloud providers and Project Shell. Preview and PTY execution run `ollama launch <tool> --model <tag>` in the project root with proxy-aware `OLLAMA_HOST`, tuned `OLLAMA_CONTEXT_LENGTH`/`OLLAMA_NUM_CTX`, and `OLLAMA_STUDIO_MCP_*` / `OLLAMA_STUDIO_SKILLS_*` env vars, without writing project config files. |
+
+For deterministic unit coverage of Phase 8 classification, multi-facet filtering, and all `ollama launch` harness specs (direct and passthrough), run:
+
+```bash
+cargo test --workspace classifies_model_roles_and_capabilities
+cargo test --workspace builds_opencode_and_hermes_specs_properly
+pnpm test src/renderer/src/features/library/modelClassification.test.ts
 ```
 
 ## Finish the run

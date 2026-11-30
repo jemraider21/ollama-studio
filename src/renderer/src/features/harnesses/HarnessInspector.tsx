@@ -41,6 +41,7 @@ export function HarnessInspector({
 }: HarnessInspectorProps) {
   const selectedModel = useAppStore((s) => s.selectedModel);
   const selectedHarnessId = useAppStore((s) => s.selectedHarnessId);
+  const harnessLaunchMode = useAppStore((s) => s.harnessLaunchMode);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const setServerSubTab = useAppStore((s) => s.setServerSubTab);
   const [subdir, setSubdir] = useState('');
@@ -57,6 +58,7 @@ export function HarnessInspector({
       'harness-launch-preview',
       project?.id,
       selectedHarnessId,
+      harnessLaunchMode,
       selectedModel?.providerId,
       selectedModel?.id
     ],
@@ -66,7 +68,8 @@ export function HarnessInspector({
         harnessId: selectedHarnessId,
         providerId: selectedModel?.providerId ?? 'ollama-host:local-default',
         modelId: selectedModel?.id ?? '',
-        hostId: selectedModel?.hostId
+        hostId: selectedModel?.hostId,
+        launchMode: harnessLaunchMode
       }),
     enabled: Boolean(project?.id && selectedHarnessId)
   });

@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { ChatToolCallRecord } from '@shared/types/chat';
-import type { AgentActivityStatus, PtySessionInfo } from '@shared/types/harnesses';
+import type {
+  AgentActivityStatus,
+  HarnessLaunchMode,
+  PtySessionInfo
+} from '@shared/types/harnesses';
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 import type { InferenceModel } from '@shared/types/providers';
@@ -56,6 +60,7 @@ interface AppState {
   activeChatStream: ActiveChatStreamState | null;
   activeProjectId: string | null;
   selectedHarnessId: string;
+  harnessLaunchMode: HarnessLaunchMode;
   ptySessions: PtySessionInfo[];
   activePtySessionId: string | null;
   serverSubTab: ServerSubTab;
@@ -86,6 +91,7 @@ interface AppState {
   clearChatStream: (streamId?: string) => void;
   setActiveProjectId: (projectId: string | null) => void;
   setSelectedHarnessId: (harnessId: string) => void;
+  setHarnessLaunchMode: (mode: HarnessLaunchMode) => void;
   addPtySession: (session: PtySessionInfo) => void;
   updatePtySessionStatus: (
     sessionId: string,
@@ -119,6 +125,7 @@ export const useAppStore = create<AppState>((set) => ({
   activeChatStream: null,
   activeProjectId: null,
   selectedHarnessId: 'opencode',
+  harnessLaunchMode: 'direct',
   ptySessions: [],
   activePtySessionId: null,
   serverSubTab: 'loaded',
@@ -226,6 +233,7 @@ export const useAppStore = create<AppState>((set) => ({
     }),
   setActiveProjectId: (activeProjectId) => set({ activeProjectId }),
   setSelectedHarnessId: (selectedHarnessId) => set({ selectedHarnessId }),
+  setHarnessLaunchMode: (harnessLaunchMode) => set({ harnessLaunchMode }),
   addPtySession: (session) =>
     set((state) => ({
       ptySessions: [...state.ptySessions, session],

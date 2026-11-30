@@ -48,6 +48,14 @@ export interface OllamaModelDetails {
   quantization_level?: string;
 }
 
+export type ModelRole =
+  | 'llm'
+  | 'vision'
+  | 'reasoning'
+  | 'embedding'
+  | 'reranker'
+  | 'drafter';
+
 export interface InstalledOllamaModel {
   name: string;
   model: string;
@@ -57,6 +65,11 @@ export interface InstalledOllamaModel {
   details: OllamaModelDetails;
   source: 'ollama-library' | 'huggingface' | 'custom';
   fit: MemoryFitEstimate;
+  capabilities?: string[];
+  role?: ModelRole;
+  isTunedVariant?: boolean;
+  contextLength?: number | null;
+  architecture?: string | null;
 }
 
 export interface OllamaModelShowInfo {

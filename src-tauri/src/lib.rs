@@ -786,6 +786,13 @@ async fn pty_launch(
     let mut spec = build_harness_launch_spec(&harness, &ctx);
     if let Some(resolved_bin) = resolve_host_binary_path(&spec.command).await {
         spec.command = resolved_bin;
+    } else if spec.command == harness.binary {
+        for alt in &harness.alternate_binaries {
+            if let Some(resolved_alt) = resolve_host_binary_path(alt).await {
+                spec.command = resolved_alt;
+                break;
+            }
+        }
     }
 
     let log_payload = json!({

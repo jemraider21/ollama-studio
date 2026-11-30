@@ -136,6 +136,24 @@ pub struct InstalledOllamaModel {
     pub details: OllamaModelDetails,
     pub source: String, // "ollama-library" | "huggingface" | "custom"
     pub fit: MemoryFitEstimate,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>, // "llm" | "vision" | "reasoning" | "embedding" | "reranker" | "drafter"
+    #[serde(
+        rename = "isTunedVariant",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub is_tuned_variant: Option<bool>,
+    #[serde(
+        rename = "contextLength",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub context_length: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -614,6 +632,8 @@ pub struct HarnessDefinition {
     pub built_in: bool,
     pub modes: Vec<String>,
     pub binary: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternate_binaries: Vec<String>,
     pub detect_args: Vec<String>,
     pub install_hint: String,
     pub args_template: Vec<String>,
@@ -621,6 +641,8 @@ pub struct HarnessDefinition {
     pub supports_project_config_sync: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_config_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ollama_launch_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -735,6 +757,7 @@ pub struct HarnessLaunchContext {
     pub model_tuning: Option<OllamaModelTuningParams>,
     pub extra_env: Option<HashMap<String, String>>,
     pub config_mode: String,
+    pub launch_mode: Option<String>, // "direct" | "ollama-launch"
     pub mcp_skills: HarnessMcpSkillsBundle,
 }
 
@@ -775,6 +798,8 @@ pub struct LaunchHarnessPtyInput {
     pub provider_id: String,
     pub model_id: String,
     pub host_id: Option<String>,
+    #[serde(default)]
+    pub launch_mode: Option<String>, // "direct" | "ollama-launch"
     pub cols: Option<u16>,
     pub rows: Option<u16>,
 }
