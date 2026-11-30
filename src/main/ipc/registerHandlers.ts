@@ -26,6 +26,11 @@ import type {
   ProxyConfig,
   TrafficLogEntry
 } from '@shared/types/server';
+import type {
+  RemoteOllamaReleaseAsset,
+  RuntimeDownloadProgress,
+  ThemePreset
+} from '@shared/types/settings';
 import { ChatStreamManager } from '../chat/streamEngine';
 import { ChatStore } from '../db/chatStore';
 import {
@@ -62,11 +67,13 @@ import {
 import { OllamaDaemonManager } from '../ollama/daemonManager';
 import { detectLocalOllama, startLocalOllama } from '../ollama/discovery';
 import { PullQueueManager } from '../ollama/pullQueue';
+import { OllamaRuntimeManager } from '../ollama/runtimeManager';
 import { ProviderRegistry } from '../providers/registry';
 import { InspectingProxyServer } from '../proxy/inspectingProxy';
 import { ActivityLogger, inferOllamaLogLevel } from '../server/activityLogger';
 import { ConfigStore } from '../storage/configStore';
 import { SecretStore } from '../storage/secretStore';
+import { SettingsStore, type AppSettingsPatch } from '../storage/settingsStore';
 
 function isAllowedExternalUrl(rawUrl: string): boolean {
   try {
@@ -90,6 +97,16 @@ export function registerIpcHandlers(): void {
   const ptyManager = new PtySessionManager();
   const inspectingProxy = new InspectingProxyServer();
   const daemonManager = new OllamaDaemonManager();
+  const settingsStore = new SettingsStore();
+  const runtimeManager = new OllamaRuntimeManager();
+
+  runtimeManager.subscribeProgress((progress: RuntimeDownloadProgress) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('runtime:downloadProgress', progress);
+      }
+    }
+  });
 
   activityLogger.log({
     category: 'ollama',
@@ -827,7 +844,17 @@ export function registerIpcHandlers(): void {
     daemonManager.saveConfig(patch)
   );
 
-  ipcMain.handle('daemon:startManaged', () => daemonManager.startManaged());
+  ipcMain.handle('daemon:startManaged', async () => {
+    const appSettings = settingsStore.getSettings();
+    const resolved = await runtimeManager.resolveRuntimeBinary(
+      appSettings.ollama.activeRuntimeId
+    );
+    return daemonManager.startManaged({
+      binaryPath: resolved.binaryPath,
+      libDir: resolved.libDir,
+      engineSettings: appSettings.ollama
+    });
+  });
 
   ipcMain.handle('daemon:stopManaged', () => daemonManager.stopManaged());
 
@@ -838,4 +865,63 @@ export function registerIpcHandlers(): void {
       ? activityLogger.startSystemOllamaTail()
       : activityLogger.stopSystemOllamaTail()
   );
+
+  // Phase 5: Application Settings, Appearance Studio & Ollama Runtime Manager
+  ipcMain.handle('settings:get', () => settingsStore.getSettings());
+  ipcMain.handle('settings:save', (_event, patch: AppSettingsPatch) =>
+    settingsStore.saveSettings(patch)
+  );
+  ipcMain.handle('settings:reset', () => settingsStore.resetSettings());
+  ipcMain.handle('settings:saveCustomTheme', (_event, preset: ThemePreset) =>
+    settingsStore.saveCustomTheme(preset)
+  );
+  ipcMain.handle('settings:deleteCustomTheme', (_event, themeId: string) =>
+    settingsStore.deleteCustomTheme(themeId)
+  );
+
+  ipcMain.handle('runtime:listInstalled', () => runtimeManager.listInstalledRuntimes());
+  ipcMain.handle('runtime:listRemote', (_event, includePrereleases?: boolean) =>
+    runtimeManager.listRemoteReleases(Boolean(includePrereleases))
+  );
+  ipcMain.handle(
+    'runtime:download',
+    async (_event, asset: RemoteOllamaReleaseAsset) => {
+      activityLogger.log({
+        category: 'ollama',
+        level: 'info',
+        message: `Downloading Ollama runtime ${asset.tagName} (${asset.flavorLabel})...`
+      });
+      try {
+        const installed = await runtimeManager.downloadAndInstallRuntime(asset);
+        activityLogger.log({
+          category: 'ollama',
+          level: 'success',
+          message: `Installed Ollama runtime ${installed.name} at ${installed.binaryPath}`
+        });
+        return installed;
+      } catch (err) {
+        activityLogger.log({
+          category: 'ollama',
+          level: 'error',
+          message: `Runtime download failed (${asset.tagName}): ${err instanceof Error ? err.message : 'Unknown error'}`
+        });
+        throw err;
+      }
+    }
+  );
+  ipcMain.handle('runtime:cancelDownload', (_event, id: string) => {
+    runtimeManager.cancelDownload(id);
+  });
+  ipcMain.handle('runtime:uninstall', (_event, runtimeId: string) => {
+    runtimeManager.uninstallRuntime(runtimeId);
+    const cur = settingsStore.getSettings();
+    if (cur.ollama.activeRuntimeId === runtimeId) {
+      settingsStore.saveSettings({ ollama: { activeRuntimeId: 'system' } });
+    }
+    activityLogger.log({
+      category: 'ollama',
+      level: 'info',
+      message: `Uninstalled Ollama runtime "${runtimeId}"`
+    });
+  });
 }

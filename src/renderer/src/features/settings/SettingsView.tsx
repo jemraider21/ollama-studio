@@ -21,6 +21,9 @@ import type {
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { AppearanceSettingsTab } from './AppearanceSettingsTab';
+import { GeneralSettingsTab } from './GeneralSettingsTab';
+import { OllamaRuntimeTab } from './OllamaRuntimeTab';
 
 interface SettingsViewProps {
   runtimeInfo?: AppRuntimeInfo;
@@ -153,9 +156,12 @@ export function SettingsView({
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       {/* Sub-tab Switcher */}
-      <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 w-fit">
+      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1">
         {(
           [
+            { id: 'appearance', label: 'Appearance' },
+            { id: 'runtime', label: 'Ollama Runtime' },
+            { id: 'general', label: 'General' },
             { id: 'providers', label: 'Providers & API Keys' },
             { id: 'hosts', label: 'Ollama Hosts' },
             { id: 'environment', label: 'Hardware & Environment' }
@@ -176,6 +182,15 @@ export function SettingsView({
           </button>
         ))}
       </div>
+
+      {/* Sub-tab 0: Appearance Studio */}
+      {settingsSubTab === 'appearance' && <AppearanceSettingsTab />}
+
+      {/* Sub-tab 0b: Ollama Runtime Manager & Engine Config */}
+      {settingsSubTab === 'runtime' && <OllamaRuntimeTab />}
+
+      {/* Sub-tab 0c: General Application Settings */}
+      {settingsSubTab === 'general' && <GeneralSettingsTab />}
 
       {/* Sub-tab 1: Providers & API Keys */}
       {settingsSubTab === 'providers' && (

@@ -4,6 +4,7 @@ import type { PtyStreamEvent } from '@shared/types/harnesses';
 import type { OllamaStudioApi } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
 import type { ActivityStreamState, TrafficLogEntry } from '@shared/types/server';
+import type { RuntimeDownloadProgress } from '@shared/types/settings';
 
 const api: OllamaStudioApi = {
   getRuntimeInfo: () => ipcRenderer.invoke('app:getRuntimeInfo'),
@@ -151,6 +152,31 @@ const api: OllamaStudioApi = {
     ipcRenderer.on('activity:updated', handler);
     return () => {
       ipcRenderer.removeListener('activity:updated', handler);
+    };
+  },
+
+  getAppSettings: () => ipcRenderer.invoke('settings:get'),
+  saveAppSettings: (patch) => ipcRenderer.invoke('settings:save', patch),
+  resetAppSettings: () => ipcRenderer.invoke('settings:reset'),
+  saveCustomTheme: (preset) => ipcRenderer.invoke('settings:saveCustomTheme', preset),
+  deleteCustomTheme: (themeId) => ipcRenderer.invoke('settings:deleteCustomTheme', themeId),
+
+  listInstalledRuntimes: () => ipcRenderer.invoke('runtime:listInstalled'),
+  listRemoteOllamaReleases: (includePrereleases) =>
+    ipcRenderer.invoke('runtime:listRemote', includePrereleases),
+  downloadOllamaRuntime: (asset) => ipcRenderer.invoke('runtime:download', asset),
+  cancelRuntimeDownload: (id) => ipcRenderer.invoke('runtime:cancelDownload', id),
+  uninstallOllamaRuntime: (runtimeId) => ipcRenderer.invoke('runtime:uninstall', runtimeId),
+  onRuntimeDownloadProgress: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      progress: RuntimeDownloadProgress
+    ) => {
+      callback(progress);
+    };
+    ipcRenderer.on('runtime:downloadProgress', handler);
+    return () => {
+      ipcRenderer.removeListener('runtime:downloadProgress', handler);
     };
   }
 };

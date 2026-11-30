@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { ClipboardPaste, Copy, Eraser } from 'lucide-react';
 import { useAppStore } from '@renderer/store/useAppStore';
+import { buildXtermTheme, resolveThemePreset } from '@renderer/lib/themeEngine';
 import { getPtyBufferSnapshot, subscribePtyBuffer } from './ptyBuffer';
 
 interface TerminalPaneProps {
@@ -17,36 +18,6 @@ interface ContextMenuState {
   y: number;
   hasSelection: boolean;
 }
-
-const DARK_THEME = {
-  background: '#090b10',
-  foreground: '#e6ebf5',
-  cursor: '#4f8cff',
-  selectionBackground: 'rgba(79, 140, 255, 0.3)',
-  black: '#11151e',
-  red: '#f87171',
-  green: '#4ade80',
-  yellow: '#facc15',
-  blue: '#60a5fa',
-  magenta: '#c084fc',
-  cyan: '#22d3ee',
-  white: '#e6ebf5'
-};
-
-const LIGHT_THEME = {
-  background: '#ffffff',
-  foreground: '#121826',
-  cursor: '#2563eb',
-  selectionBackground: 'rgba(37, 99, 235, 0.22)',
-  black: '#1f2937',
-  red: '#dc2626',
-  green: '#16a34a',
-  yellow: '#ca8a04',
-  blue: '#2563eb',
-  magenta: '#9333ea',
-  cyan: '#0891b2',
-  white: '#f4f6fa'
-};
 
 async function readNativeClipboard(): Promise<string> {
   try {
@@ -65,7 +36,7 @@ async function writeNativeClipboard(text: string): Promise<void> {
 }
 
 export function TerminalPane({ sessionId, visible, onFocusPane }: TerminalPaneProps) {
-  const theme = useAppStore((s) => s.theme);
+  const appearance = useAppStore((s) => s.appSettings.appearance);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -120,13 +91,15 @@ export function TerminalPane({ sessionId, visible, onFocusPane }: TerminalPanePr
     const container = hostRef.current;
     if (!container) return;
 
+    const initialPreset = resolveThemePreset(useAppStore.getState().appSettings.appearance);
+    const initialAppearance = useAppStore.getState().appSettings.appearance;
     const terminal = new Terminal({
       cursorBlink: true,
-      fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace",
-      fontSize: 13,
+      fontFamily: initialAppearance.monoFontFamily,
+      fontSize: initialAppearance.terminalFontSizePx || 13,
       lineHeight: 1.25,
       scrollback: 5000,
-      theme: theme === 'dark' ? DARK_THEME : LIGHT_THEME
+      theme: buildXtermTheme(initialPreset)
     });
 
     const fitAddon = new FitAddon();
@@ -213,9 +186,17 @@ export function TerminalPane({ sessionId, visible, onFocusPane }: TerminalPanePr
 
   useEffect(() => {
     if (termRef.current) {
-      termRef.current.options.theme = theme === 'dark' ? DARK_THEME : LIGHT_THEME;
+      const preset = resolveThemePreset(appearance);
+      termRef.current.options.theme = buildXtermTheme(preset);
+      termRef.current.options.fontFamily = appearance.monoFontFamily;
+      termRef.current.options.fontSize = appearance.terminalFontSizePx || 13;
+      try {
+        fitRef.current?.fit();
+      } catch {
+        // Ignore while hidden
+      }
     }
-  }, [theme]);
+  }, [appearance]);
 
   useEffect(() => {
     if (visible && fitRef.current && termRef.current) {

@@ -6,6 +6,7 @@ import {
   type OllamaDaemonConfig,
   type OllamaDaemonState
 } from '@shared/types/server';
+import type { OllamaEngineSettings } from '@shared/types/settings';
 import {
   buildHostSpawnCommand,
   isRunningInFlatpak,
@@ -15,7 +16,11 @@ import { pingOllamaHost } from './client';
 
 const MAX_LOG_LINES = 120;
 
-export function buildOllamaDaemonEnv(config: OllamaDaemonConfig): Record<string, string> {
+export function buildOllamaDaemonEnv(
+  config: OllamaDaemonConfig,
+  engine?: OllamaEngineSettings,
+  libDir?: string | null
+): Record<string, string> {
   const env: Record<string, string> = {
     OLLAMA_HOST: config.hostBind || '127.0.0.1:11434',
     OLLAMA_CONTEXT_LENGTH: String(Math.max(2048, Math.round(config.contextLength || 32768))),
@@ -26,6 +31,38 @@ export function buildOllamaDaemonEnv(config: OllamaDaemonConfig): Record<string,
   };
   if (config.allowCors) {
     env.OLLAMA_ORIGINS = '*';
+  }
+  if (engine) {
+    if (engine.customModelsDir.trim()) {
+      env.OLLAMA_MODELS = engine.customModelsDir.trim();
+    }
+    if (engine.keepAliveDefault.trim()) {
+      env.OLLAMA_KEEP_ALIVE = engine.keepAliveDefault.trim();
+    }
+    if (engine.enableDebugLogs) {
+      env.OLLAMA_DEBUG = '1';
+    }
+    if (engine.gpuBackendOverride === 'vulkan') {
+      env.OLLAMA_VULKAN = '1';
+    } else if (engine.gpuBackendOverride === 'cpu') {
+      env.CUDA_VISIBLE_DEVICES = '';
+      env.ROCR_VISIBLE_DEVICES = '';
+      env.OLLAMA_LLM_LIBRARY = 'cpu';
+    } else if (engine.gpuBackendOverride === 'cuda') {
+      env.OLLAMA_LLM_LIBRARY = 'cuda_v12';
+    } else if (engine.gpuBackendOverride === 'rocm') {
+      env.OLLAMA_LLM_LIBRARY = 'rocm';
+    }
+    for (const [k, v] of Object.entries(engine.customEnvVars)) {
+      if (k.trim()) {
+        env[k.trim()] = v;
+      }
+    }
+  }
+  if (libDir) {
+    env.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH
+      ? `${libDir}:${process.env.LD_LIBRARY_PATH}`
+      : libDir;
   }
   return env;
 }
@@ -97,7 +134,11 @@ export class OllamaDaemonManager {
     }
   }
 
-  async startManaged(): Promise<{
+  async startManaged(options?: {
+    binaryPath?: string;
+    libDir?: string | null;
+    engineSettings?: OllamaEngineSettings;
+  }): Promise<{
     started: boolean;
     message: string;
     state: OllamaDaemonState;
@@ -109,7 +150,7 @@ export class OllamaDaemonManager {
     if (already.connected && !this.proc) {
       return {
         started: true,
-        message: `An Ollama daemon is already listening on ${probeUrl} (v${already.version}). Stop the external service first (e.g. \`systemctl stop ollama\`) if you want Ollama Studio to launch it with custom environment variables.`,
+        message: `An Ollama daemon is already listening on ${probeUrl} (v${already.version}). Stop the external service first (e.g. \`systemctl stop ollama\`) if you want Ollama Studio to launch it with your selected runtime & custom environment variables.`,
         state: this.getState()
       };
     }
@@ -118,15 +159,20 @@ export class OllamaDaemonManager {
       await this.stopManaged();
     }
 
-    const envVars = buildOllamaDaemonEnv(this.config);
-    const hostCmd = buildHostSpawnCommand('ollama', ['serve'], { env: envVars });
+    const binary = options?.binaryPath?.trim() || 'ollama';
+    const envVars = buildOllamaDaemonEnv(
+      this.config,
+      options?.engineSettings,
+      options?.libDir
+    );
+    const hostCmd = buildHostSpawnCommand(binary, ['serve'], { env: envVars });
     const spawnEnv = isRunningInFlatpak()
       ? process.env
       : { ...process.env, ...envVars };
 
     this.recentLogs = [];
     this.pushLog(
-      `[Ollama Studio] Launching ollama serve (OLLAMA_CONTEXT_LENGTH=${envVars.OLLAMA_CONTEXT_LENGTH}, FLASH_ATTENTION=${envVars.OLLAMA_FLASH_ATTENTION}, KV_CACHE=${envVars.OLLAMA_KV_CACHE_TYPE})`
+      `[Ollama Studio] Launching ${binary} serve (OLLAMA_CONTEXT_LENGTH=${envVars.OLLAMA_CONTEXT_LENGTH}, FLASH_ATTENTION=${envVars.OLLAMA_FLASH_ATTENTION}, KV_CACHE=${envVars.OLLAMA_KV_CACHE_TYPE}${envVars.OLLAMA_DEBUG ? ', DEBUG=1' : ''})`
     );
 
     const child = spawn(hostCmd.command, hostCmd.args, {

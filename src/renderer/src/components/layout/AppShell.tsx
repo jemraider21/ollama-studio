@@ -96,6 +96,7 @@ export function AppShell({
   const ptySessions = useAppStore((s) => s.ptySessions);
   const proxyStatus = useAppStore((s) => s.proxyStatus);
   const trafficLogs = useAppStore((s) => s.trafficLogs);
+  const appearance = useAppStore((s) => s.appSettings.appearance);
   const anyAgentNeedsAttention = ptySessions.some(
     (s) => s.status === 'running' && s.activityStatus === 'needs-attention'
   );
@@ -103,84 +104,137 @@ export function AppShell({
     (s) => s.status === 'running' && s.activityStatus === 'working'
   );
 
-  return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Main workspace row */}
-      <div className="flex min-h-0 flex-1">
-        {/* Left Icon Rail */}
-        <aside className="flex w-13 shrink-0 flex-col items-center justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-rail)] py-2.5">
-          <div className="flex flex-col items-center gap-1.5">
-            <div
-              className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-xs font-bold tracking-tight text-[var(--accent)]"
-              title="Ollama Studio"
-            >
-              OS
-            </div>
-            {PRIMARY_NAV.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  title={item.label}
-                  className={cn(
-                    'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
-                    isActive
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                  )}
-                >
-                  <Icon className="h-4.5 w-4.5" />
-                  {item.id === 'library' && activePull && (
-                    <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
-                  )}
-                  {item.id === 'harnesses' && anyAgentNeedsAttention && (
-                    <span
-                      title="An agent session needs your attention"
-                      className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-400 ring-2 ring-amber-400/40"
-                    />
-                  )}
-                  {item.id === 'harnesses' && !anyAgentNeedsAttention && anyAgentWorking && (
-                    <span
-                      title="Agent session actively working"
-                      className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-emerald-400"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+  const navPosition = appearance.navPosition;
+  const isHorizontalNav = navPosition === 'top' || navPosition === 'bottom';
+  const mainPaddingClass =
+    appearance.uiDensity === 'compact'
+      ? 'p-3'
+      : appearance.uiDensity === 'spacious'
+        ? 'p-7'
+        : 'p-5';
 
-          <div className="flex flex-col items-center gap-1.5">
+  const renderNavBar = () => (
+    <aside
+      className={cn(
+        'flex shrink-0 items-center justify-between bg-[var(--bg-rail)]',
+        isHorizontalNav
+          ? cn(
+              'h-11 w-full flex-row px-3',
+              navPosition === 'top'
+                ? 'border-b border-[var(--border-subtle)]'
+                : 'border-t border-[var(--border-subtle)]'
+            )
+          : cn(
+              'w-13 flex-col py-2.5',
+              navPosition === 'left'
+                ? 'border-r border-[var(--border-subtle)]'
+                : 'border-l border-[var(--border-subtle)]'
+            )
+      )}
+    >
+      <div
+        className={cn(
+          'flex items-center gap-1.5',
+          isHorizontalNav ? 'flex-row' : 'flex-col'
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-xs font-bold tracking-tight text-[var(--accent)]',
+            isHorizontalNav ? 'mr-1.5' : 'mb-2'
+          )}
+          title="Ollama Studio"
+        >
+          OS
+        </div>
+        {PRIMARY_NAV.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
             <button
+              key={item.id}
               type="button"
-              onClick={toggleTheme}
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4.5 w-4.5" />
-              ) : (
-                <Moon className="h-4.5 w-4.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              title="Settings"
+              onClick={() => setActiveTab(item.id)}
+              title={item.label}
               className={cn(
-                'flex h-9 w-9 items-center justify-center rounded-md transition-colors',
-                activeTab === 'settings'
+                'relative flex items-center justify-center rounded-md transition-colors',
+                isHorizontalNav ? 'h-8 gap-1.5 px-2.5 text-xs font-medium' : 'h-9 w-9',
+                isActive
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               )}
             >
-              <Settings className="h-4.5 w-4.5" />
+              <Icon className={isHorizontalNav ? 'h-4 w-4' : 'h-4.5 w-4.5'} />
+              {isHorizontalNav && <span>{item.label}</span>}
+              {item.id === 'library' && activePull && (
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
+              )}
+              {item.id === 'harnesses' && anyAgentNeedsAttention && (
+                <span
+                  title="An agent session needs your attention"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-400 ring-2 ring-amber-400/40"
+                />
+              )}
+              {item.id === 'harnesses' && !anyAgentNeedsAttention && anyAgentWorking && (
+                <span
+                  title="Agent session actively working"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 animate-pulse rounded-full bg-emerald-400"
+                />
+              )}
             </button>
-          </div>
-        </aside>
+          );
+        })}
+      </div>
+
+      <div
+        className={cn(
+          'flex items-center gap-1.5',
+          isHorizontalNav ? 'flex-row' : 'flex-col'
+        )}
+      >
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          className={cn(
+            'flex items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+            isHorizontalNav ? 'h-8 w-8' : 'h-9 w-9'
+          )}
+        >
+          {theme === 'dark' ? (
+            <Sun className="h-4 w-4" />
+          ) : (
+            <Moon className="h-4 w-4" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          title="Settings"
+          className={cn(
+            'flex items-center justify-center rounded-md transition-colors',
+            isHorizontalNav ? 'h-8 gap-1.5 px-2.5 text-xs font-medium' : 'h-9 w-9',
+            activeTab === 'settings'
+              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          )}
+        >
+          <Settings className={isHorizontalNav ? 'h-4 w-4' : 'h-4.5 w-4.5'} />
+          {isHorizontalNav && <span>Settings</span>}
+        </button>
+      </div>
+    </aside>
+  );
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Top Horizontal Nav Bar (when navPosition === 'top') */}
+      {navPosition === 'top' && renderNavBar()}
+
+      {/* Main workspace row */}
+      <div className="flex min-h-0 flex-1">
+        {/* Left Icon Rail (default) */}
+        {navPosition === 'left' && renderNavBar()}
 
         {/* Collapsible Left Sidebar */}
         {leftSidebarOpen && (
@@ -242,7 +296,7 @@ export function AppShell({
               'min-h-0 flex-1',
               activeTab === 'chat' || activeTab === 'harnesses'
                 ? 'overflow-hidden'
-                : 'overflow-y-auto p-5'
+                : `overflow-y-auto ${mainPaddingClass}`
             )}
           >
             {mainContent}
@@ -262,10 +316,17 @@ export function AppShell({
             </div>
           </aside>
         )}
+
+        {/* Right Icon Rail (when navPosition === 'right') */}
+        {navPosition === 'right' && renderNavBar()}
       </div>
 
+      {/* Bottom Horizontal Dock Bar (when navPosition === 'bottom') */}
+      {navPosition === 'bottom' && renderNavBar()}
+
       {/* Persistent Bottom Status Bar */}
-      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-3 text-[11px] text-[var(--text-secondary)]">
+      {appearance.showStatusBar && (
+        <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-3 text-[11px] text-[var(--text-secondary)]">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -374,6 +435,7 @@ export function AppShell({
           </span>
         </div>
       </footer>
+      )}
     </div>
   );
 }

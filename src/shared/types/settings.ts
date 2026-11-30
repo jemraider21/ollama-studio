@@ -1,0 +1,407 @@
+import type { NavigationTab, ThemeMode } from './ipc';
+
+export type NavBarPosition = 'left' | 'right' | 'top' | 'bottom';
+export type UiDensity = 'compact' | 'comfortable' | 'spacious';
+export type OllamaGpuBackendOverride = 'auto' | 'cuda' | 'rocm' | 'vulkan' | 'cpu';
+
+export interface ThemeColors {
+  bgCanvas: string;
+  bgRail: string;
+  bgPanel: string;
+  bgElevated: string;
+  bgHover: string;
+  borderSubtle: string;
+  borderStrong: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  accent: string;
+  success: string;
+  warning: string;
+  danger: string;
+}
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  mode: ThemeMode;
+  builtIn: boolean;
+  colors: ThemeColors;
+}
+
+export interface AppearanceSettings {
+  activeThemeId: string;
+  customThemes: ThemePreset[];
+  uiFontFamily: string;
+  monoFontFamily: string;
+  fontSizePx: number;
+  terminalFontSizePx: number;
+  navPosition: NavBarPosition;
+  uiDensity: UiDensity;
+  showStatusBar: boolean;
+}
+
+export interface GeneralSettings {
+  defaultLandingTab: Exclude<NavigationTab, 'settings'>;
+  autoStartProxy: boolean;
+  autoTailSystemOllama: boolean;
+  confirmBeforeModelDelete: boolean;
+  pollIntervalSec: number;
+}
+
+export interface OllamaEngineSettings {
+  activeRuntimeId: string; // 'system' or a downloaded runtime id
+  customModelsDir: string;
+  keepAliveDefault: string;
+  gpuBackendOverride: OllamaGpuBackendOverride;
+  enableDebugLogs: boolean;
+  customEnvVars: Record<string, string>;
+}
+
+export interface AppSettings {
+  appearance: AppearanceSettings;
+  general: GeneralSettings;
+  ollama: OllamaEngineSettings;
+}
+
+export interface InstalledOllamaRuntime {
+  id: string;
+  name: string;
+  version: string;
+  flavor: 'system' | 'standard' | 'rocm' | 'arm64' | 'jetpack';
+  arch: string;
+  binaryPath: string;
+  libDir?: string | null;
+  sizeBytes?: number;
+  installedAt?: string;
+  isSystem: boolean;
+}
+
+export interface RemoteOllamaReleaseAsset {
+  id: string; // e.g. v0.6.8-standard
+  version: string;
+  tagName: string;
+  releaseName: string;
+  publishedAt: string;
+  prerelease: boolean;
+  flavor: 'standard' | 'rocm' | 'arm64' | 'jetpack';
+  flavorLabel: string;
+  arch: string;
+  assetName: string;
+  downloadUrl: string;
+  sizeBytes: number;
+}
+
+export interface RuntimeDownloadProgress {
+  id: string;
+  version: string;
+  flavorLabel: string;
+  status: 'downloading' | 'extracting' | 'completed' | 'cancelled' | 'error';
+  statusText: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  error?: string;
+}
+
+export const BUILTIN_THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'midnight',
+    name: 'Midnight Studio',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#0b0d12',
+      bgRail: '#090b10',
+      bgPanel: '#11151e',
+      bgElevated: '#171c28',
+      bgHover: '#1e2535',
+      borderSubtle: '#232a3a',
+      borderStrong: '#323c52',
+      textPrimary: '#e6ebf5',
+      textSecondary: '#97a3ba',
+      textMuted: '#66738c',
+      accent: '#4f8cff',
+      success: '#22c55e',
+      warning: '#eab308',
+      danger: '#ef4444'
+    }
+  },
+  {
+    id: 'lm-obsidian',
+    name: 'LM Obsidian',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#0e0e11',
+      bgRail: '#09090b',
+      bgPanel: '#141418',
+      bgElevated: '#1c1c22',
+      bgHover: '#26262f',
+      borderSubtle: '#272730',
+      borderStrong: '#3a3a47',
+      textPrimary: '#f4f4f5',
+      textSecondary: '#a1a1aa',
+      textMuted: '#71717a',
+      accent: '#8b5cf6',
+      success: '#22c55e',
+      warning: '#f59e0b',
+      danger: '#ef4444'
+    }
+  },
+  {
+    id: 'catppuccin-mocha',
+    name: 'Catppuccin Mocha',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#11111b',
+      bgRail: '#181825',
+      bgPanel: '#1e1e2e',
+      bgElevated: '#313244',
+      bgHover: '#45475a',
+      borderSubtle: '#313244',
+      borderStrong: '#585b70',
+      textPrimary: '#cdd6f4',
+      textSecondary: '#bac2de',
+      textMuted: '#7f849c',
+      accent: '#89b4fa',
+      success: '#a6e3a1',
+      warning: '#f9e2af',
+      danger: '#f38ba8'
+    }
+  },
+  {
+    id: 'tokyo-night',
+    name: 'Tokyo Night',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#16161e',
+      bgRail: '#13131a',
+      bgPanel: '#1a1b26',
+      bgElevated: '#24283b',
+      bgHover: '#2f3549',
+      borderSubtle: '#292e42',
+      borderStrong: '#414868',
+      textPrimary: '#c0caf5',
+      textSecondary: '#a9b1d6',
+      textMuted: '#565f89',
+      accent: '#7aa2f7',
+      success: '#9ece6a',
+      warning: '#e0af68',
+      danger: '#f7768e'
+    }
+  },
+  {
+    id: 'nord',
+    name: 'Nord Polar',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#242933',
+      bgRail: '#1f242d',
+      bgPanel: '#2e3440',
+      bgElevated: '#3b4252',
+      bgHover: '#434c5e',
+      borderSubtle: '#3b4252',
+      borderStrong: '#4c566a',
+      textPrimary: '#eceff4',
+      textSecondary: '#d8dee9',
+      textMuted: '#8892a8',
+      accent: '#88c0d0',
+      success: '#a3be8c',
+      warning: '#ebcb8b',
+      danger: '#bf616a'
+    }
+  },
+  {
+    id: 'dracula',
+    name: 'Dracula',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#1e1f29',
+      bgRail: '#191a21',
+      bgPanel: '#282a36',
+      bgElevated: '#343746',
+      bgHover: '#44475a',
+      borderSubtle: '#3b3e4f',
+      borderStrong: '#6272a4',
+      textPrimary: '#f8f8f2',
+      textSecondary: '#cbd0e6',
+      textMuted: '#7c88b8',
+      accent: '#bd93f9',
+      success: '#50fa7b',
+      warning: '#f1fa8c',
+      danger: '#ff5555'
+    }
+  },
+  {
+    id: 'gruvbox-dark',
+    name: 'Gruvbox Dark',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#1d2021',
+      bgRail: '#17191a',
+      bgPanel: '#282828',
+      bgElevated: '#3c3836',
+      bgHover: '#504945',
+      borderSubtle: '#3c3836',
+      borderStrong: '#665c54',
+      textPrimary: '#ebdbb2',
+      textSecondary: '#d5c4a1',
+      textMuted: '#928374',
+      accent: '#fe8019',
+      success: '#b8bb26',
+      warning: '#fabd2f',
+      danger: '#fb4934'
+    }
+  },
+  {
+    id: 'emerald-terminal',
+    name: 'Matrix Terminal',
+    mode: 'dark',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#060c09',
+      bgRail: '#040806',
+      bgPanel: '#0b1410',
+      bgElevated: '#122019',
+      bgHover: '#192d23',
+      borderSubtle: '#1a3326',
+      borderStrong: '#274d3a',
+      textPrimary: '#e2f7ec',
+      textSecondary: '#8ec4a8',
+      textMuted: '#54826a',
+      accent: '#10b981',
+      success: '#34d399',
+      warning: '#f59e0b',
+      danger: '#f87171'
+    }
+  },
+  {
+    id: 'light-paper',
+    name: 'Daylight Paper',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#f4f6fa',
+      bgRail: '#eaeef5',
+      bgPanel: '#ffffff',
+      bgElevated: '#f1f4f9',
+      bgHover: '#e5eaf3',
+      borderSubtle: '#d8dfec',
+      borderStrong: '#bcc7dc',
+      textPrimary: '#121826',
+      textSecondary: '#4a5568',
+      textMuted: '#718096',
+      accent: '#2563eb',
+      success: '#16a34a',
+      warning: '#ca8a04',
+      danger: '#dc2626'
+    }
+  },
+  {
+    id: 'catppuccin-latte',
+    name: 'Catppuccin Latte',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#e6e9ef',
+      bgRail: '#dce0e8',
+      bgPanel: '#eff1f5',
+      bgElevated: '#e6e9ef',
+      bgHover: '#ccd0da',
+      borderSubtle: '#ccd0da',
+      borderStrong: '#acb0be',
+      textPrimary: '#4c4f69',
+      textSecondary: '#5c5f77',
+      textMuted: '#7c7f93',
+      accent: '#1e66f5',
+      success: '#40a02b',
+      warning: '#df8e1d',
+      danger: '#d20f39'
+    }
+  }
+];
+
+export const UI_FONT_PRESETS = [
+  {
+    label: 'Inter / System Sans (Default)',
+    value: "'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+  },
+  {
+    label: 'Cantarell / GNOME Sans',
+    value: "'Cantarell', 'Noto Sans', ui-sans-serif, system-ui, sans-serif"
+  },
+  {
+    label: 'Ubuntu / Humanist Sans',
+    value: "'Ubuntu', 'Noto Sans', ui-sans-serif, system-ui, sans-serif"
+  },
+  {
+    label: 'IBM Plex Sans',
+    value: "'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif"
+  },
+  {
+    label: 'Monospace UI',
+    value: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace"
+  }
+];
+
+export const MONO_FONT_PRESETS = [
+  {
+    label: 'JetBrains Mono (Default)',
+    value: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace"
+  },
+  {
+    label: 'Fira Code',
+    value: "'Fira Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace"
+  },
+  {
+    label: 'Cascadia Code / CaskaydiaCove',
+    value: "'Cascadia Code', 'CaskaydiaCove Nerd Font', ui-monospace, monospace"
+  },
+  {
+    label: 'Hack',
+    value: "'Hack', 'DejaVu Sans Mono', ui-monospace, monospace"
+  },
+  {
+    label: 'Source Code Pro',
+    value: "'Source Code Pro', ui-monospace, SFMono-Regular, monospace"
+  },
+  {
+    label: 'System Monospace',
+    value: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+  }
+];
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  appearance: {
+    activeThemeId: 'midnight',
+    customThemes: [],
+    uiFontFamily: UI_FONT_PRESETS[0].value,
+    monoFontFamily: MONO_FONT_PRESETS[0].value,
+    fontSizePx: 13,
+    terminalFontSizePx: 13,
+    navPosition: 'left',
+    uiDensity: 'comfortable',
+    showStatusBar: true
+  },
+  general: {
+    defaultLandingTab: 'library',
+    autoStartProxy: false,
+    autoTailSystemOllama: false,
+    confirmBeforeModelDelete: true,
+    pollIntervalSec: 10
+  },
+  ollama: {
+    activeRuntimeId: 'system',
+    customModelsDir: '',
+    keepAliveDefault: '5m',
+    gpuBackendOverride: 'auto',
+    enableDebugLogs: false,
+    customEnvVars: {}
+  }
+};

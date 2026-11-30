@@ -237,6 +237,9 @@ export function LeftSidebarContent({
 
   if (activeTab === 'settings') {
     const items = [
+      { id: 'appearance' as const, label: 'Appearance & Themes' },
+      { id: 'runtime' as const, label: 'Ollama Runtime & Engine' },
+      { id: 'general' as const, label: 'General & Startup' },
       { id: 'providers' as const, label: 'Providers & API Keys' },
       { id: 'hosts' as const, label: 'Ollama Hosts' },
       { id: 'environment' as const, label: 'Hardware & Environment' }

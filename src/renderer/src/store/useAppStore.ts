@@ -8,9 +8,20 @@ import type {
   ProxyStatus,
   TrafficLogEntry
 } from '@shared/types/server';
+import {
+  DEFAULT_APP_SETTINGS,
+  type AppSettings
+} from '@shared/types/settings';
+import { applyAppearanceToDocument } from '@renderer/lib/themeEngine';
 
 export type LibrarySubTab = 'installed' | 'pulls';
-export type SettingsSubTab = 'providers' | 'hosts' | 'environment';
+export type SettingsSubTab =
+  | 'appearance'
+  | 'runtime'
+  | 'general'
+  | 'providers'
+  | 'hosts'
+  | 'environment';
 export type ServerSubTab = 'loaded' | 'activity' | 'traffic' | 'daemon';
 
 export interface ActiveChatStreamState {
@@ -45,8 +56,10 @@ interface AppState {
   trafficLogs: TrafficLogEntry[];
   selectedTrafficId: string | null;
   activityState: ActivityStreamState;
+  appSettings: AppSettings;
   setActiveTab: (tab: NavigationTab) => void;
   toggleTheme: () => void;
+  setAppSettings: (settings: AppSettings) => void;
   toggleLeftSidebar: () => void;
   toggleRightSidebar: () => void;
   setActiveHost: (hostId: string, hostUrl: string) => void;
@@ -90,7 +103,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectedLibraryModelName: null,
   librarySubTab: 'installed',
   discoverProviderId: 'ollama-library',
-  settingsSubTab: 'providers',
+  settingsSubTab: 'appearance',
   pullJobs: [],
   activeChatSessionId: null,
   activeChatStream: null,
@@ -107,12 +120,29 @@ export const useAppStore = create<AppState>((set) => ({
     tailingSystemOllama: false,
     systemTailError: null
   },
+  appSettings: DEFAULT_APP_SETTINGS,
   setActiveTab: (activeTab) => set({ activeTab }),
   toggleTheme: () =>
     set((state) => {
-      const next: ThemeMode = state.theme === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      return { theme: next };
+      const nextMode: ThemeMode = state.theme === 'dark' ? 'light' : 'dark';
+      const nextThemeId = nextMode === 'light' ? 'light-paper' : 'midnight';
+      const nextSettings: AppSettings = {
+        ...state.appSettings,
+        appearance: {
+          ...state.appSettings.appearance,
+          activeThemeId: nextThemeId
+        }
+      };
+      applyAppearanceToDocument(nextSettings.appearance);
+      void window.ollamaStudio.saveAppSettings({
+        appearance: { activeThemeId: nextThemeId }
+      });
+      return { theme: nextMode, appSettings: nextSettings };
+    }),
+  setAppSettings: (appSettings) =>
+    set(() => {
+      const preset = applyAppearanceToDocument(appSettings.appearance);
+      return { appSettings, theme: preset.mode };
     }),
   toggleLeftSidebar: () =>
     set((state) => ({ leftSidebarOpen: !state.leftSidebarOpen })),

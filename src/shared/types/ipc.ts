@@ -40,6 +40,13 @@ import type {
   TrafficLogEntry
 } from './server';
 import type {
+  AppSettings,
+  InstalledOllamaRuntime,
+  RemoteOllamaReleaseAsset,
+  RuntimeDownloadProgress,
+  ThemePreset
+} from './settings';
+import type {
   InferenceModel,
   ModelSearchQuery,
   ModelSearchResult,
@@ -201,4 +208,24 @@ export interface OllamaStudioApi {
   clearActivityLogs: () => Promise<ActivityStreamState>;
   setSystemOllamaTail: (enabled: boolean) => Promise<ActivityStreamState>;
   onActivityUpdated: (callback: (state: ActivityStreamState) => void) => () => void;
+
+  // Phase 5: Application Settings, Appearance Studio & Ollama Runtime Manager
+  getAppSettings: () => Promise<AppSettings>;
+  saveAppSettings: (patch: {
+    appearance?: Partial<AppSettings['appearance']>;
+    general?: Partial<AppSettings['general']>;
+    ollama?: Partial<AppSettings['ollama']>;
+  }) => Promise<AppSettings>;
+  resetAppSettings: () => Promise<AppSettings>;
+  saveCustomTheme: (preset: ThemePreset) => Promise<AppSettings>;
+  deleteCustomTheme: (themeId: string) => Promise<AppSettings>;
+
+  listInstalledRuntimes: () => Promise<InstalledOllamaRuntime[]>;
+  listRemoteOllamaReleases: (includePrereleases?: boolean) => Promise<RemoteOllamaReleaseAsset[]>;
+  downloadOllamaRuntime: (asset: RemoteOllamaReleaseAsset) => Promise<InstalledOllamaRuntime>;
+  cancelRuntimeDownload: (id: string) => Promise<void>;
+  uninstallOllamaRuntime: (runtimeId: string) => Promise<void>;
+  onRuntimeDownloadProgress: (
+    callback: (progress: RuntimeDownloadProgress) => void
+  ) => () => void;
 }

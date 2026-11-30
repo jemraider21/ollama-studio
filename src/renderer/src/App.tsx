@@ -59,11 +59,33 @@ function StudioRoot() {
   const trafficLogs = useAppStore((s) => s.trafficLogs);
   const setTrafficLogs = useAppStore((s) => s.setTrafficLogs);
   const setActivityState = useAppStore((s) => s.setActivityState);
+  const appSettings = useAppStore((s) => s.appSettings);
+  const setAppSettings = useAppStore((s) => s.setAppSettings);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
 
   const [isStartingLocal, setIsStartingLocal] = useState(false);
   const [startMessage, setStartMessage] = useState<string | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const completedCountRef = useRef(0);
+  const settingsBootstrappedRef = useRef(false);
+
+  // Load persisted Phase 5 Application Settings on startup & apply appearance/startup behaviors
+  useEffect(() => {
+    if (settingsBootstrappedRef.current) return;
+    settingsBootstrappedRef.current = true;
+    void window.ollamaStudio.getAppSettings().then((loaded) => {
+      setAppSettings(loaded);
+      if (loaded.general.defaultLandingTab) {
+        setActiveTab(loaded.general.defaultLandingTab);
+      }
+      if (loaded.general.autoStartProxy) {
+        void window.ollamaStudio.startProxy(activeHostUrl).then(setProxyStatus);
+      }
+      if (loaded.general.autoTailSystemOllama) {
+        void window.ollamaStudio.setSystemOllamaTail(true).then(setActivityState);
+      }
+    });
+  }, [activeHostUrl, setActiveTab, setActivityState, setAppSettings, setProxyStatus]);
 
   // Proxy status & live traffic log subscription
   useEffect(() => {
@@ -201,11 +223,13 @@ function StudioRoot() {
     enabled: Boolean(pingQuery.data?.connected)
   });
 
+  const pollMs = Math.max(5000, (appSettings.general.pollIntervalSec || 10) * 1000);
+
   const runningQuery = useQuery({
     queryKey: ['ollama-running', activeHostUrl],
     queryFn: () => window.ollamaStudio.listRunningModels(activeHostUrl),
     enabled: Boolean(pingQuery.data?.connected),
-    refetchInterval: 10000
+    refetchInterval: pollMs
   });
 
   const allModelsQuery = useQuery({

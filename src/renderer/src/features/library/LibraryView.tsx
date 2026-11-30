@@ -101,11 +101,17 @@ export function LibraryView({
     [runningModels]
   );
 
+  const confirmBeforeModelDelete = useAppStore(
+    (s) => s.appSettings.general.confirmBeforeModelDelete
+  );
+
   const handleDelete = async (modelName: string) => {
-    const confirmed = window.confirm(
-      `Delete "${modelName}" from Ollama? This frees disk space immediately.`
-    );
-    if (!confirmed) return;
+    if (confirmBeforeModelDelete) {
+      const confirmed = window.confirm(
+        `Delete "${modelName}" from Ollama? This frees disk space immediately.`
+      );
+      if (!confirmed) return;
+    }
     setBusyModel(modelName);
     try {
       await onDeleteModel(modelName);
