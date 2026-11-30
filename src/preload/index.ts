@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import type { ChatStreamEvent } from '@shared/types/chat';
 import type { PtyStreamEvent } from '@shared/types/harnesses';
 import type { OllamaStudioApi } from '@shared/types/ipc';
@@ -12,6 +12,10 @@ const api: OllamaStudioApi = {
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   writeClipboardText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
+  setUiZoomFactor: (factor) => {
+    const clamped = Math.max(0.85, Math.min(1.4, Number(factor) || 1));
+    webFrame.setZoomFactor(clamped);
+  },
 
   listHosts: () => ipcRenderer.invoke('hosts:list'),
   saveHost: (host) => ipcRenderer.invoke('hosts:save', host),
@@ -141,6 +145,8 @@ const api: OllamaStudioApi = {
   saveDaemonConfig: (patch) => ipcRenderer.invoke('daemon:saveConfig', patch),
   startManagedOllama: () => ipcRenderer.invoke('daemon:startManaged'),
   stopManagedOllama: () => ipcRenderer.invoke('daemon:stopManaged'),
+  getSystemdOllamaStatus: () => ipcRenderer.invoke('daemon:getSystemdStatus'),
+  controlSystemdOllama: (action) => ipcRenderer.invoke('daemon:controlSystemd', action),
 
   getActivityState: () => ipcRenderer.invoke('activity:getState'),
   clearActivityLogs: () => ipcRenderer.invoke('activity:clear'),

@@ -37,6 +37,7 @@ export interface AppearanceSettings {
   monoFontFamily: string;
   fontSizePx: number;
   terminalFontSizePx: number;
+  uiScalePercent: number;
   navPosition: NavBarPosition;
   uiDensity: UiDensity;
   cornerStyle: CornerStyle;
@@ -548,6 +549,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     monoFontFamily: MONO_FONT_PRESETS[0].value,
     fontSizePx: 13,
     terminalFontSizePx: 13,
+    uiScalePercent: 100,
     navPosition: 'left',
     uiDensity: 'comfortable',
     cornerStyle: 'rounded',

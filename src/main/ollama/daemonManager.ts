@@ -1,10 +1,14 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import {
+  buildOllamaEnvVars,
   DEFAULT_DAEMON_CONFIG,
   type OllamaDaemonConfig,
-  type OllamaDaemonState
+  type OllamaDaemonState,
+  type SystemdControlResult,
+  type SystemdOllamaAction,
+  type SystemdOllamaStatus
 } from '@shared/types/server';
 import type { OllamaEngineSettings } from '@shared/types/settings';
 import {
@@ -15,50 +19,150 @@ import {
 import { pingOllamaHost } from './client';
 
 const MAX_LOG_LINES = 120;
+const ALLOWED_SYSTEMD_ACTIONS = new Set<SystemdOllamaAction>([
+  'enable',
+  'disable',
+  'start',
+  'stop',
+  'restart'
+]);
+
+function runHostCommand(
+  cmd: string,
+  args: string[],
+  timeoutMs = 8000
+): Promise<{ code: number; stdout: string; stderr: string; notFound?: boolean }> {
+  const spec = buildHostSpawnCommand(cmd, args);
+  return new Promise((resolve) => {
+    execFile(
+      spec.command,
+      spec.args,
+      { timeout: timeoutMs, encoding: 'utf-8' },
+      (err, stdout, stderr) => {
+        if (!err) {
+          resolve({ code: 0, stdout: stdout ?? '', stderr: stderr ?? '' });
+          return;
+        }
+        const errCode = (err as NodeJS.ErrnoException).code;
+        const exitCode = typeof err.code === 'number' ? err.code : 1;
+        resolve({
+          code: exitCode,
+          stdout: stdout ?? '',
+          stderr: stderr ?? err.message ?? '',
+          notFound: errCode === 'ENOENT'
+        });
+      }
+    );
+  });
+}
+
+export async function getSystemdOllamaStatus(): Promise<SystemdOllamaStatus> {
+  if (process.platform !== 'linux') {
+    return {
+      available: false,
+      unitFound: false,
+      activeState: 'unavailable',
+      enabledState: 'unavailable',
+      isActive: false,
+      startOnBoot: false
+    };
+  }
+
+  const [activeRes, enabledRes] = await Promise.all([
+    runHostCommand('systemctl', ['is-active', 'ollama.service']),
+    runHostCommand('systemctl', ['is-enabled', 'ollama.service'])
+  ]);
+
+  const combinedErr = `${activeRes.stderr}\n${enabledRes.stderr}`.toLowerCase();
+  if (
+    activeRes.notFound ||
+    enabledRes.notFound ||
+    combinedErr.includes('not been booted with systemd') ||
+    combinedErr.includes('failed to connect to bus')
+  ) {
+    return {
+      available: false,
+      unitFound: false,
+      activeState: 'unavailable',
+      enabledState: 'unavailable',
+      isActive: false,
+      startOnBoot: false
+    };
+  }
+
+  const activeState = activeRes.stdout.trim() || 'inactive';
+  const enabledState = enabledRes.stdout.trim() || 'not-found';
+  const unitFound =
+    enabledState !== 'not-found' &&
+    !combinedErr.includes('no such file') &&
+    !combinedErr.includes('could not be found');
+
+  return {
+    available: true,
+    unitFound,
+    activeState,
+    enabledState,
+    isActive: activeState === 'active',
+    startOnBoot: enabledState === 'enabled' || enabledState === 'enabled-runtime'
+  };
+}
+
+export async function controlSystemdOllama(
+  action: SystemdOllamaAction
+): Promise<SystemdControlResult> {
+  if (!ALLOWED_SYSTEMD_ACTIONS.has(action)) {
+    const status = await getSystemdOllamaStatus();
+    return { ok: false, message: `Unsupported systemd action: ${action}`, status };
+  }
+
+  const res = await runHostCommand('pkexec', ['systemctl', action, 'ollama.service'], 60000);
+  const status = await getSystemdOllamaStatus();
+
+  if (res.code === 0) {
+    const labels: Record<SystemdOllamaAction, string> = {
+      enable: 'Enabled ollama.service — Ollama will now start automatically on system boot.',
+      disable: 'Disabled ollama.service — Ollama will stay off when your system boots.',
+      start: 'Started system ollama.service.',
+      stop: 'Stopped system ollama.service.',
+      restart: 'Restarted system ollama.service.'
+    };
+    return { ok: true, message: labels[action], status };
+  }
+
+  if (res.notFound) {
+    return {
+      ok: false,
+      message:
+        'PolicyKit (pkexec) was not found. Run `sudo systemctl ' +
+        `${action} ollama` +
+        '` in a terminal instead.',
+      status
+    };
+  }
+
+  if (res.code === 126 || res.code === 127) {
+    return {
+      ok: false,
+      message: 'Authentication prompt was dismissed or cancelled.',
+      status
+    };
+  }
+
+  return {
+    ok: false,
+    message:
+      res.stderr.trim() ||
+      `systemctl ${action} ollama.service failed (exit code ${res.code}).`,
+    status
+  };
+}
 
 export function buildOllamaDaemonEnv(
   config: OllamaDaemonConfig,
   engine?: OllamaEngineSettings,
   libDir?: string | null
 ): Record<string, string> {
-  const env: Record<string, string> = {
-    OLLAMA_HOST: config.hostBind || '127.0.0.1:11434',
-    OLLAMA_CONTEXT_LENGTH: String(Math.max(2048, Math.round(config.contextLength || 32768))),
-    OLLAMA_FLASH_ATTENTION: config.flashAttention ? '1' : '0',
-    OLLAMA_KV_CACHE_TYPE: config.kvCacheType || 'f16',
-    OLLAMA_MAX_LOADED_MODELS: String(Math.max(1, Math.round(config.maxLoadedModels || 2))),
-    OLLAMA_NUM_PARALLEL: String(Math.max(1, Math.round(config.numParallel || 2)))
-  };
-  if (config.allowCors) {
-    env.OLLAMA_ORIGINS = '*';
-  }
-  if (engine) {
-    if (engine.customModelsDir.trim()) {
-      env.OLLAMA_MODELS = engine.customModelsDir.trim();
-    }
-    if (engine.keepAliveDefault.trim()) {
-      env.OLLAMA_KEEP_ALIVE = engine.keepAliveDefault.trim();
-    }
-    if (engine.enableDebugLogs) {
-      env.OLLAMA_DEBUG = '1';
-    }
-    if (engine.gpuBackendOverride === 'vulkan') {
-      env.OLLAMA_VULKAN = '1';
-    } else if (engine.gpuBackendOverride === 'cpu') {
-      env.CUDA_VISIBLE_DEVICES = '';
-      env.ROCR_VISIBLE_DEVICES = '';
-      env.OLLAMA_LLM_LIBRARY = 'cpu';
-    } else if (engine.gpuBackendOverride === 'cuda') {
-      env.OLLAMA_LLM_LIBRARY = 'cuda_v12';
-    } else if (engine.gpuBackendOverride === 'rocm') {
-      env.OLLAMA_LLM_LIBRARY = 'rocm';
-    }
-    for (const [k, v] of Object.entries(engine.customEnvVars)) {
-      if (k.trim()) {
-        env[k.trim()] = v;
-      }
-    }
-  }
+  const env = buildOllamaEnvVars(config, engine);
   if (libDir) {
     env.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH
       ? `${libDir}:${process.env.LD_LIBRARY_PATH}`
@@ -71,12 +175,13 @@ export class OllamaDaemonManager {
   private config: OllamaDaemonConfig;
   private proc: ChildProcessWithoutNullStreams | null = null;
   private recentLogs: string[] = [];
+  private readonly configDir: string;
   private readonly configPath: string;
   private readonly logListeners = new Set<(line: string) => void>();
 
   constructor(configDir?: string) {
-    const dir = configDir ?? resolveXdgPaths().configDir;
-    this.configPath = join(dir, 'daemon.json');
+    this.configDir = configDir ?? resolveXdgPaths().configDir;
+    this.configPath = join(this.configDir, 'daemon.json');
     this.config = this.loadConfig();
   }
 
@@ -102,7 +207,7 @@ export class OllamaDaemonManager {
   }
 
   private persistConfig(): void {
-    mkdirSync(resolveXdgPaths().configDir, { recursive: true });
+    mkdirSync(this.configDir, { recursive: true });
     writeFileSync(this.configPath, JSON.stringify(this.config, null, 2), 'utf-8');
   }
 
@@ -177,6 +282,7 @@ export class OllamaDaemonManager {
 
     const child = spawn(hostCmd.command, hostCmd.args, {
       env: spawnEnv,
+      detached: !this.config.stopOnStudioQuit,
       stdio: ['pipe', 'pipe', 'pipe']
     });
     this.proc = child;

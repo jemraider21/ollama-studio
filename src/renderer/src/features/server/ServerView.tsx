@@ -5,11 +5,13 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileCode2,
   Loader2,
   Play,
   Power,
   Radio,
   RefreshCw,
+  RotateCw,
   Search,
   Server,
   Sliders,
@@ -24,13 +26,16 @@ import type {
   LocalOllamaStatus,
   RunningOllamaModel
 } from '@shared/types/ollama';
-import type {
-  OllamaDaemonConfig,
-  OllamaDaemonState,
-  OllamaKvCacheType,
-  ProxyConfig,
-  ProxyStatus,
-  TrafficLogEntry
+import {
+  buildSystemdOverrideContent,
+  type OllamaDaemonConfig,
+  type OllamaDaemonState,
+  type OllamaKvCacheType,
+  type ProxyConfig,
+  type ProxyStatus,
+  type SystemdOllamaAction,
+  type SystemdOllamaStatus,
+  type TrafficLogEntry
 } from '@shared/types/server';
 import { ModelTuningPanel } from '@renderer/components/common/ModelTuningPanel';
 import { cn } from '@renderer/lib/cn';
@@ -59,6 +64,13 @@ interface ServerViewProps {
 }
 
 const CTX_SLIDER_STEPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
+const GPU_OVERHEAD_PRESETS_MB = [
+  { mb: 0, label: '0 MB' },
+  { mb: 256, label: '256 MB' },
+  { mb: 512, label: '512 MB' },
+  { mb: 1024, label: '1 GB' },
+  { mb: 2048, label: '2 GB' }
+];
 
 function formatTimeOnly(iso: string): string {
   const d = new Date(iso);
@@ -94,6 +106,7 @@ export function ServerView({
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const activityState = useAppStore((s) => s.activityState);
+  const appSettings = useAppStore((s) => s.appSettings);
 
   // Collapsible section toggles + per-model pill shrink/expand state
   const [loadedSectionOpen, setLoadedSectionOpen] = useState(true);
@@ -142,9 +155,48 @@ export function ServerView({
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | 'ollama' | 'openai' | 'errors'>('all');
 
-  // Daemon control state
+  // Daemon & systemd boot control state
   const [daemonBusy, setDaemonBusy] = useState(false);
   const [daemonNotice, setDaemonNotice] = useState<string | null>(null);
+  const [systemdStatus, setSystemdStatus] = useState<SystemdOllamaStatus | null>(null);
+  const [systemdBusy, setSystemdBusy] = useState<SystemdOllamaAction | 'refresh' | null>(null);
+  const [overridePreviewOpen, setOverridePreviewOpen] = useState(false);
+
+  useEffect(() => {
+    if (serverSubTab !== 'daemon') return;
+    let cancelled = false;
+    void window.ollamaStudio.getSystemdOllamaStatus().then((status) => {
+      if (!cancelled) setSystemdStatus(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [serverSubTab]);
+
+  const handleRefreshSystemd = async () => {
+    setSystemdBusy('refresh');
+    try {
+      const status = await window.ollamaStudio.getSystemdOllamaStatus();
+      setSystemdStatus(status);
+    } finally {
+      setSystemdBusy(null);
+    }
+  };
+
+  const handleControlSystemd = async (action: SystemdOllamaAction) => {
+    setSystemdBusy(action);
+    setDaemonNotice(null);
+    try {
+      const result = await window.ollamaStudio.controlSystemdOllama(action);
+      setSystemdStatus(result.status);
+      setDaemonNotice(result.message);
+      if (result.ok && (action === 'start' || action === 'stop' || action === 'restart')) {
+        onRefreshModels();
+      }
+    } finally {
+      setSystemdBusy(null);
+    }
+  };
 
   const filteredLogs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -183,7 +235,7 @@ export function ServerView({
   };
 
   const handleCopy = (label: string, text: string) => {
-    void navigator.clipboard.writeText(text);
+    void window.ollamaStudio.writeClipboardText(text);
     setCopiedUrl(label);
     setTimeout(() => setCopiedUrl((cur) => (cur === label ? null : cur)), 1500);
   };
@@ -1046,17 +1098,228 @@ export function ServerView({
       {/* Sub-tab 2: Local Ollama Daemon & Server-Wide Tuning */}
       {serverSubTab === 'daemon' && daemonConfig && (
         <div className="space-y-4">
+          {/* Card 1: System Boot & Startup Lifecycle */}
+          <div className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                  <Power className="h-4 w-4 text-[var(--accent)]" />
+                  System Boot &amp; Startup Lifecycle
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Control whether the system Ollama daemon starts automatically when your PC
+                  boots, or let Ollama Studio start and stop its own managed instance on
+                  demand.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={systemdBusy !== null}
+                onClick={() => void handleRefreshSystemd()}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={cn('h-3.5 w-3.5', systemdBusy === 'refresh' && 'animate-spin')}
+                />
+                Refresh Status
+              </button>
+            </div>
+
+            {daemonNotice && (
+              <div className="rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                {daemonNotice}
+              </div>
+            )}
+
+            {/* Host systemd ollama.service Controls */}
+            <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      System Service (<code className="font-mono">ollama.service</code>)
+                    </span>
+                    {systemdStatus?.available ? (
+                      systemdStatus.unitFound ? (
+                        <>
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
+                              systemdStatus.isActive
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : 'bg-[var(--bg-panel)] text-[var(--text-muted)]'
+                            )}
+                          >
+                            {systemdStatus.isActive ? 'Running' : systemdStatus.activeState}
+                          </span>
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
+                              systemdStatus.startOnBoot
+                                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                : 'bg-amber-500/15 text-amber-400'
+                            )}
+                          >
+                            {systemdStatus.startOnBoot ? 'Starts on Boot' : 'Off on Boot'}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="rounded bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                          Unit not installed
+                        </span>
+                      )
+                    ) : (
+                      <span className="rounded bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                        {localStatus?.systemdState ?? 'systemd unavailable'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Toggle boot startup or control the system daemon (uses your desktop
+                    PolicyKit prompt — no root password stored).
+                  </p>
+                </div>
+
+                {systemdStatus?.available && systemdStatus.unitFound && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={systemdBusy !== null}
+                      onClick={() =>
+                        void handleControlSystemd(
+                          systemdStatus.startOnBoot ? 'disable' : 'enable'
+                        )
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50',
+                        systemdStatus.startOnBoot
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                          : 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90'
+                      )}
+                    >
+                      {systemdBusy === 'enable' || systemdBusy === 'disable' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Power className="h-3.5 w-3.5" />
+                      )}
+                      {systemdStatus.startOnBoot ? 'Disable on Boot' : 'Enable on Boot'}
+                    </button>
+
+                    {systemdStatus.isActive ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={systemdBusy !== null}
+                          onClick={() => void handleControlSystemd('restart')}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                        >
+                          {systemdBusy === 'restart' ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RotateCw className="h-3 w-3" />
+                          )}
+                          Restart
+                        </button>
+                        <button
+                          type="button"
+                          disabled={systemdBusy !== null}
+                          onClick={() => void handleControlSystemd('stop')}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          {systemdBusy === 'stop' ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Square className="h-3 w-3 fill-current" />
+                          )}
+                          Stop Service
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={systemdBusy !== null}
+                        onClick={() => void handleControlSystemd('start')}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {systemdBusy === 'start' ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Play className="h-3 w-3" />
+                        )}
+                        Start Service
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {systemdStatus?.isActive && (
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
+                  Tip: While system <code className="font-mono">ollama.service</code> is
+                  active on port 11434, stop it first if you want to launch a Studio-managed
+                  runtime below with custom tuning variables — or apply the{' '}
+                  <code className="font-mono">override.conf</code> snippet below to{' '}
+                  <code className="font-mono">ollama.service</code>.
+                </div>
+              )}
+            </div>
+
+            {/* Studio-Managed Lifecycle Toggles */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-xs">
+                <div>
+                  <div className="font-medium text-[var(--text-primary)]">
+                    Auto-Start Managed Ollama on App Launch
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Automatically start Studio-managed <code className="font-mono">ollama serve</code>{' '}
+                    when Ollama Studio opens (if Ollama isn&apos;t already running).
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(daemonConfig.autoStartWithStudio)}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({ autoStartWithStudio: e.target.checked })
+                  }
+                  className="shrink-0 accent-[var(--accent)]"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-xs">
+                <div>
+                  <div className="font-medium text-[var(--text-primary)]">
+                    Stop Managed Ollama When Studio Closes
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Uncheck to leave your Studio-managed <code className="font-mono">ollama serve</code>{' '}
+                    running in the background after quitting Ollama Studio.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={daemonConfig.stopOnStudioQuit ?? true}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({ stopOnStudioQuit: e.target.checked })
+                  }
+                  className="shrink-0 accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Card 2: Local Ollama Server Configuration & Power-User Tuning */}
           <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Local Ollama Server Configuration
+                  Local Ollama Server Configuration &amp; Tuning
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  Configure server-wide Ollama defaults (including{' '}
-                  <code className="font-mono">OLLAMA_CONTEXT_LENGTH</code>, Flash Attention,
-                  and KV cache quantization) and launch a Studio-managed{' '}
-                  <code className="font-mono">ollama serve</code> process.
+                  Configure server-wide Ollama defaults (context length, Flash Attention, KV
+                  cache quantization, VRAM headroom, multi-GPU spread, queue &amp; timeouts)
+                  and launch a Studio-managed <code className="font-mono">ollama serve</code>{' '}
+                  process.
                 </p>
               </div>
 
@@ -1120,7 +1383,9 @@ export function ServerView({
                   systemd (ollama.service)
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-[var(--text-primary)]">
-                  {localStatus?.systemdState ?? 'Not active / N/A'}
+                  {systemdStatus?.available && systemdStatus.unitFound
+                    ? `${systemdStatus.activeState} · ${systemdStatus.startOnBoot ? 'boot enabled' : 'boot disabled'}`
+                    : (localStatus?.systemdState ?? 'Not active / N/A')}
                 </div>
               </div>
               <div>
@@ -1134,12 +1399,6 @@ export function ServerView({
                 </div>
               </div>
             </div>
-
-            {daemonNotice && (
-              <div className="rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-primary)]">
-                {daemonNotice}
-              </div>
-            )}
 
             {/* Server-Wide Context Length Slider */}
             <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
@@ -1181,8 +1440,59 @@ export function ServerView({
               </div>
             </div>
 
+            {/* VRAM Overhead / Headroom Reserve */}
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-medium text-[var(--text-primary)]">
+                    GPU VRAM Headroom Reserve (<code className="font-mono">OLLAMA_GPU_OVERHEAD</code>)
+                  </span>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Reserve VRAM per GPU for your desktop compositor, browser, or other apps
+                    to prevent GPU out-of-memory stalls.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={32768}
+                    step={128}
+                    value={daemonConfig.gpuOverheadMb ?? 0}
+                    onChange={(e) =>
+                      void onSaveDaemonConfig({
+                        gpuOverheadMb: Math.max(0, Math.round(Number(e.target.value) || 0))
+                      })
+                    }
+                    className="w-24 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-right font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">MB</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {GPU_OVERHEAD_PRESETS_MB.map((preset) => {
+                  const active = (daemonConfig.gpuOverheadMb ?? 0) === preset.mb;
+                  return (
+                    <button
+                      key={preset.mb}
+                      type="button"
+                      onClick={() => void onSaveDaemonConfig({ gpuOverheadMb: preset.mb })}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors',
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Additional Runtime Variables */}
-            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
               <label className="space-y-1">
                 <span className="text-[11px] text-[var(--text-secondary)]">
                   Bind Address (<code className="font-mono">OLLAMA_HOST</code>)
@@ -1213,6 +1523,24 @@ export function ServerView({
                   <option value="f16">f16 (Full precision, highest VRAM)</option>
                   <option value="q8_0">q8_0 (~50% KV VRAM savings, recommended)</option>
                   <option value="q4_0">q4_0 (~75% KV VRAM savings for huge ctx)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Default Keep-Alive (<code className="font-mono">OLLAMA_KEEP_ALIVE</code>)
+                </span>
+                <select
+                  value={daemonConfig.keepAlive || '5m'}
+                  onChange={(e) => void onSaveDaemonConfig({ keepAlive: e.target.value })}
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="5m">5m (Ollama Default)</option>
+                  <option value="15m">15m</option>
+                  <option value="30m">30m</option>
+                  <option value="1h">1h</option>
+                  <option value="-1">-1 (Keep Loaded Indefinitely)</option>
+                  <option value="0">0 (Unload Immediately)</option>
                 </select>
               </label>
 
@@ -1251,36 +1579,174 @@ export function ServerView({
                   className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                 />
               </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Model Load Timeout (<code className="font-mono">OLLAMA_LOAD_TIMEOUT</code>)
+                </span>
+                <select
+                  value={daemonConfig.loadTimeout || '5m'}
+                  onChange={(e) => void onSaveDaemonConfig({ loadTimeout: e.target.value })}
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  <option value="2m">2m (Fast Fail)</option>
+                  <option value="5m">5m (Default)</option>
+                  <option value="10m">10m (Large Models)</option>
+                  <option value="15m">15m (Huge / HDD Models)</option>
+                  <option value="30m">30m (Extreme Cold Load)</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Max Queued Requests (<code className="font-mono">OLLAMA_MAX_QUEUE</code>)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={4096}
+                  value={daemonConfig.maxQueue ?? 512}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({
+                      maxQueue: Math.max(1, Math.round(Number(e.target.value) || 512))
+                    })
+                  }
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </label>
             </div>
 
+            {/* Boolean Power-User Switches */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
-                <span className="text-[var(--text-primary)]">
-                  Flash Attention (<code className="font-mono">OLLAMA_FLASH_ATTENTION</code>)
-                </span>
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                <div>
+                  <div className="text-[var(--text-primary)]">
+                    Flash Attention (<code className="font-mono">OLLAMA_FLASH_ATTENTION</code>)
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
+                    Faster attention &amp; lower KV VRAM usage (required for quantized KV cache)
+                  </div>
+                </div>
                 <input
                   type="checkbox"
                   checked={daemonConfig.flashAttention}
                   onChange={(e) =>
                     void onSaveDaemonConfig({ flashAttention: e.target.checked })
                   }
-                  className="accent-[var(--accent)]"
+                  className="shrink-0 accent-[var(--accent)]"
                 />
               </label>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
-                <span className="text-[var(--text-primary)]">
-                  Allow All CORS Origins (<code className="font-mono">OLLAMA_ORIGINS=*</code>)
-                </span>
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                <div>
+                  <div className="text-[var(--text-primary)]">
+                    Allow All CORS Origins (<code className="font-mono">OLLAMA_ORIGINS=*</code>)
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
+                    Allows local web apps, Open WebUI, and browser extensions to call Ollama
+                  </div>
+                </div>
                 <input
                   type="checkbox"
                   checked={daemonConfig.allowCors}
                   onChange={(e) =>
                     void onSaveDaemonConfig({ allowCors: e.target.checked })
                   }
-                  className="accent-[var(--accent)]"
+                  className="shrink-0 accent-[var(--accent)]"
                 />
               </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                <div>
+                  <div className="text-[var(--text-primary)]">
+                    Multi-GPU Layer Spread (<code className="font-mono">OLLAMA_SCHED_SPREAD</code>)
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
+                    Distribute model layers evenly across all GPUs instead of packing GPU 0 first
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(daemonConfig.schedSpread)}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({ schedSpread: e.target.checked })
+                  }
+                  className="shrink-0 accent-[var(--accent)]"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                <div>
+                  <div className="text-[var(--text-primary)]">
+                    Disable CLI History (<code className="font-mono">OLLAMA_NOHISTORY</code>)
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
+                    Prevent Ollama CLI from saving prompt history to <code className="font-mono">~/.ollama/history</code>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(daemonConfig.noHistory)}
+                  onChange={(e) =>
+                    void onSaveDaemonConfig({ noHistory: e.target.checked })
+                  }
+                  className="shrink-0 accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+
+            {/* Collapsible Systemd Drop-in Override Preview */}
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setOverridePreviewOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]"
+                >
+                  {overridePreviewOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  )}
+                  <FileCode2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  Systemd <code className="font-mono">override.conf</code> Snippet (Apply to{' '}
+                  <code className="font-mono">ollama.service</code>)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(
+                      'systemd-override',
+                      buildSystemdOverrideContent(daemonConfig, appSettings.ollama)
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                >
+                  {copiedUrl === 'systemd-override' ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" />
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      Copy override.conf
+                    </>
+                  )}
+                </button>
+              </div>
+              {overridePreviewOpen && (
+                <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Run <code className="font-mono">sudo systemctl edit ollama</code>, paste
+                    the snippet below, then restart <code className="font-mono">ollama.service</code>{' '}
+                    above so your boot service uses the exact same tuning variables.
+                  </p>
+                  <pre className="max-h-56 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-rail)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    {buildSystemdOverrideContent(daemonConfig, appSettings.ollama)}
+                  </pre>
+                </div>
+              )}
             </div>
           </div>
 

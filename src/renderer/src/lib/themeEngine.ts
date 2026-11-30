@@ -74,6 +74,12 @@ export function applyAppearanceToDocument(appearance: AppearanceSettings): Theme
   root.style.setProperty('--radius-xl', `${Math.round(r * 1.25)}px`);
   root.style.setProperty('--radius-2xl', `${Math.round(r * 1.6)}px`);
 
+  // Global Electron UI Zoom Scale (85% - 140%)
+  const clampedScale = Math.max(85, Math.min(140, Math.round(appearance.uiScalePercent || 100)));
+  if (typeof window !== 'undefined') {
+    window.ollamaStudio?.setUiZoomFactor?.(clampedScale / 100);
+  }
+
   return preset;
 }
 

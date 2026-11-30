@@ -24,6 +24,7 @@ import type {
   ActivityStreamState,
   OllamaDaemonConfig,
   ProxyConfig,
+  SystemdOllamaAction,
   TrafficLogEntry
 } from '@shared/types/server';
 import type {
@@ -64,7 +65,11 @@ import {
   showOllamaModel,
   unloadOllamaModel
 } from '../ollama/client';
-import { OllamaDaemonManager } from '../ollama/daemonManager';
+import {
+  controlSystemdOllama,
+  getSystemdOllamaStatus,
+  OllamaDaemonManager
+} from '../ollama/daemonManager';
 import { detectLocalOllama, startLocalOllama } from '../ollama/discovery';
 import { PullQueueManager } from '../ollama/pullQueue';
 import { OllamaRuntimeManager } from '../ollama/runtimeManager';
@@ -119,7 +124,9 @@ export function registerIpcHandlers(): void {
     ptyManager.killAll();
     activityLogger.dispose();
     void inspectingProxy.stop();
-    void daemonManager.stopManaged();
+    if (daemonManager.getState().config.stopOnStudioQuit) {
+      void daemonManager.stopManaged();
+    }
   });
 
   // Broadcast live activity logs to all renderer windows
@@ -862,6 +869,21 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('daemon:stopManaged', () => daemonManager.stopManaged());
+
+  ipcMain.handle('daemon:getSystemdStatus', () => getSystemdOllamaStatus());
+
+  ipcMain.handle(
+    'daemon:controlSystemd',
+    async (_event, action: SystemdOllamaAction) => {
+      const result = await controlSystemdOllama(action);
+      activityLogger.log({
+        category: 'ollama',
+        level: result.ok ? 'success' : 'warn',
+        message: `[systemd] systemctl ${action} ollama.service — ${result.message}`
+      });
+      return result;
+    }
+  );
 
   ipcMain.handle('activity:getState', () => activityLogger.getState());
   ipcMain.handle('activity:clear', () => activityLogger.clear());

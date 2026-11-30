@@ -88,7 +88,46 @@ function StudioRoot() {
         void window.ollamaStudio.setSystemOllamaTail(true).then(setActivityState);
       }
     });
-  }, [activeHostUrl, setActiveTab, setActivityState, setAppSettings, setProxyStatus]);
+
+    // Auto-start Studio-managed Ollama daemon on startup if configured
+    void window.ollamaStudio.getDaemonState().then(async (state) => {
+      if (state.config.autoStartWithStudio && !state.managedByStudio) {
+        const ping = await window.ollamaStudio.pingOllama(activeHostUrl);
+        if (!ping.connected) {
+          await window.ollamaStudio.startManagedOllama();
+          void qc.invalidateQueries({ queryKey: ['daemon-state'] });
+          void qc.invalidateQueries({ queryKey: ['ollama-ping'] });
+          void qc.invalidateQueries({ queryKey: ['ollama-installed'] });
+          void qc.invalidateQueries({ queryKey: ['ollama-running'] });
+        }
+      }
+    });
+  }, [activeHostUrl, qc, setActiveTab, setActivityState, setAppSettings, setProxyStatus]);
+
+  // Global keyboard zoom shortcuts (Ctrl+=, Ctrl+-, Ctrl+0) synchronized with Appearance uiScalePercent
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key;
+      let nextScale: number | null = null;
+      const current = useAppStore.getState().appSettings.appearance.uiScalePercent ?? 100;
+      if (key === '=' || key === '+') {
+        nextScale = Math.min(140, current + 5);
+      } else if (key === '-') {
+        nextScale = Math.max(85, current - 5);
+      } else if (key === '0') {
+        nextScale = 100;
+      }
+      if (nextScale !== null && nextScale !== current) {
+        e.preventDefault();
+        void window.ollamaStudio
+          .saveAppSettings({ appearance: { uiScalePercent: nextScale } })
+          .then(setAppSettings);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setAppSettings]);
 
   // Proxy status & live traffic log subscription
   useEffect(() => {

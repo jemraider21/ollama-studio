@@ -37,6 +37,9 @@ import type {
   OllamaDaemonState,
   ProxyConfig,
   ProxyStatus,
+  SystemdControlResult,
+  SystemdOllamaAction,
+  SystemdOllamaStatus,
   TrafficLogEntry
 } from './server';
 import type {
@@ -100,6 +103,7 @@ export interface OllamaStudioApi {
   openExternal: (url: string) => Promise<void>;
   readClipboardText: () => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
+  setUiZoomFactor: (factor: number) => void;
 
   // Ollama host management & existing-installation discovery
   listHosts: () => Promise<OllamaHostProfile[]>;
@@ -203,6 +207,8 @@ export interface OllamaStudioApi {
   saveDaemonConfig: (patch: Partial<OllamaDaemonConfig>) => Promise<OllamaDaemonState>;
   startManagedOllama: () => Promise<{ started: boolean; message: string; state: OllamaDaemonState }>;
   stopManagedOllama: () => Promise<{ stopped: boolean; message: string; state: OllamaDaemonState }>;
+  getSystemdOllamaStatus: () => Promise<SystemdOllamaStatus>;
+  controlSystemdOllama: (action: SystemdOllamaAction) => Promise<SystemdControlResult>;
 
   getActivityState: () => Promise<ActivityStreamState>;
   clearActivityLogs: () => Promise<ActivityStreamState>;

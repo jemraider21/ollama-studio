@@ -13,7 +13,12 @@ describe('SettingsStore', () => {
       expect(store.getSettings()).toEqual(DEFAULT_APP_SETTINGS);
 
       const saved = store.saveSettings({
-        appearance: { navPosition: 'bottom', fontSizePx: 14, activeThemeId: 'nord' },
+        appearance: {
+          navPosition: 'bottom',
+          fontSizePx: 14,
+          uiScalePercent: 120,
+          activeThemeId: 'nord'
+        },
         general: { autoStartProxy: true, pollIntervalSec: 5 },
         ollama: {
           keepAliveDefault: '30m',
@@ -23,12 +28,14 @@ describe('SettingsStore', () => {
       });
 
       expect(saved.appearance.navPosition).toBe('bottom');
+      expect(saved.appearance.uiScalePercent).toBe(120);
       expect(saved.appearance.activeThemeId).toBe('nord');
       expect(saved.general.autoStartProxy).toBe(true);
       expect(saved.ollama.customEnvVars.HSA_OVERRIDE_GFX_VERSION).toBe('11.0.0');
 
       const reloaded = new SettingsStore(dir).getSettings();
       expect(reloaded.appearance.fontSizePx).toBe(14);
+      expect(reloaded.appearance.uiScalePercent).toBe(120);
       expect(reloaded.ollama.gpuBackendOverride).toBe('rocm');
 
       const darkCount = BUILTIN_THEME_PRESETS.filter((t) => t.mode === 'dark').length;
