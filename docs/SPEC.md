@@ -1,6 +1,6 @@
 # Ollama Studio — Software Specification
 
-> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–12 planned)  
+> **Status:** Phase 5 Complete (Phases 0–5 shipped; Phases 6–15 tracked in [ROADMAP.md](../ROADMAP.md))  
 > **License:** GPL-3.0  
 > **Target Platform:** Linux (Flatpak-first — `io.github.jemraider21.OllamaStudio`, Electron desktop application)  
 > **Stack:** Electron · React · TypeScript · Vite · Tailwind CSS · SQLite · xterm.js / node-pty  
@@ -271,70 +271,34 @@ ollama-studio/
 │   │   └── components/
 │   └── shared/                 # Shared TypeScript types & IPC contracts
 ├── package.json
-└── README.md
+├── README.md
+└── ROADMAP.md                  # Full phase-by-phase development checklist
 ```
 
 ---
 
 ## 6. Development Roadmap
 
-### Completed Phases
-- **Phase 0 — Project Bootstrap & GitHub Setup (`phase-0`)**
-  - Initialized git repo, pushed to public GitHub repo (`ollama-studio`), scaffolded Electron + React + TypeScript (`electron-vite`), configured TypeScript/Vitest, and added the Flatpak manifest skeleton.
-- **Phase 1 — Ollama Core, Library & Model Discovery (`phase-1`)**
-  - Host connection manager, local model library (`tags`, `show`, `ps`, load/unload/delete/copy), VRAM/RAM fit estimator, pull queue, built-in Ollama Library + Hugging Face GGUF providers, and Cloud AI / custom provider framework with `safeStorage` encryption.
-- **Phase 2 — Chat Playground (`phase-2`)**
-  - SQLite persistence, multi-session UI with conversation branching, streaming Markdown/LaTeX/thinking blocks, inference parameter controls, vision/file attachments, and tok/s + TTFT telemetry.
-- **Phase 3 — Projects & Harnesses Workspace (`phase-3`)**
-  - Code & Work project workspaces, Harness Adapter registry (OpenCode, Hermes, Claude Code, Codex, Aider, custom CLI harness builder), embedded `xterm.js` + `node-pty` with Flatpak `flatpak-spawn --host` bridge, ephemeral env/flag injection, and opt-in project config sync.
-- **Phase 4 — Server & Proxy, Loaded Model Tuning, Developer Activity Console & Recursive Tiling Panes (`phase-4` / `v1.0.0`)**
-  - Dedicated **Loaded Models & Tuning** section (per-model tuning, default-value resolution, saving tuned variants, collapsible sections/pills), local inspecting HTTP proxy (`/api/*` + `/v1/*`) + live traffic inspector, LM Studio–style Developer Activity Console (`[DEBUG]`/`[INFO]`/`[OK]`/`[WARN]`/`[ERROR]` with expandable JSON payloads & `journalctl -u ollama` tailing), and drag-and-drop recursive binary split panes with clipboard copy/paste in Projects & Harnesses.
-- **Phase 5 — Application Settings, Appearance Studio, Ollama Runtime Manager & Linux Daemon Controls (`phase-5`)**
-  - Comprehensive Settings suite (**General**, **Appearance & Themes**, **Chat**, **Model Defaults**, **Ollama Runtime**, **Providers & API Keys**, **Ollama Hosts**, **Developer**, **Hardware & Environment**).
-  - Appearance Studio with 16 balanced Dark/Light themes, live Custom Theme Editor + JSON import/export, UI/mono font pickers, 4-way navigation bar placement, corner radius presets & slider, and global UI element scaling (`85%`–`140%` + `Ctrl +/-/0`).
-  - Built-in Linux Ollama Runtime Manager (download, extract, switch, and uninstall official Standard & ROCm releases from GitHub).
-  - Expanded **Local Daemon & Tuning**: Linux `systemd` (`ollama.service`) boot enable/disable & start/stop/restart controls via PolicyKit, Studio-managed auto-start/quit lifecycle toggles, power-user Ollama server tuning (`OLLAMA_GPU_OVERHEAD`, `OLLAMA_SCHED_SPREAD`, `OLLAMA_MAX_QUEUE`, `OLLAMA_LOAD_TIMEOUT`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_NOHISTORY`), and a collapsible `systemd` `override.conf` generator.
+The authoritative, checkbox-tracked development roadmap lives in **[ROADMAP.md](../ROADMAP.md)** at the repository root.
 
-### Planned Phases
-- **Phase 6 — MCP Servers, Agent Skills & Built-in Defaults**
-  - **MCP Server Manager (Settings & Runtime)**: Add, edit, enable/disable, and health-check Model Context Protocol (MCP) servers over **stdio** (Flatpak `flatpak-spawn --host` aware) and **Streamable HTTP / SSE**, with `safeStorage`-encrypted auth headers/env secrets and one-click `mcp.json` import.
-  - **Agent Skills Manager**: Create, import (`SKILL.md` / Markdown skill folders), and toggle modular skills that inject specialized instructions, workflows, and tool usage guidance into conversations.
-  - **Built-in Default Capabilities & Starter Skills**: Ship ready-to-enable defaults so models immediately gain practical superpowers out of the box — including **Web Search & URL Fetch** (Internet access), **Workspace Filesystem Reader**, **Git Status/Diff Inspector**, and curated starter skills (research, code review, summarization, structured extraction).
-  - **Native Tool Calling & Approval UX in Chat (and Harness Sharing)**: Execute MCP tool calls natively during Chat Playground streaming with collapsible tool-call/result cards, configurable approval gates for write/mutating tools, per-session MCP/skill toggles, and optional export/sync of configured MCP servers to agent harnesses.
-- **Phase 7 — Smart Model Library (Groupings & Capability Tags) & Full `ollama launch` Harness Suite**
-  - **My Models Groupings (LM Studio–Style)**: Categorize downloaded models by role/architecture — **LLM**, **Vision / Multimodal (VLM)**, **Reasoning / Thinking**, **Text Embedding**, **Reranker / Decision**, and **Drafter / Speculative** — with view toggles to group by Model Type, Model Family (`qwen`, `gemma`, `llama`, `deepseek`, etc.), or Flat List.
-  - **Capability Badges & Multi-Facet Filters**: Automatically inspect `/api/show` capabilities and metadata to display inline tags (`Vision`, `Tools`, `Thinking`, `Reasoning`, `Embedding`, `Code`, `Completion`, `Tuned Variant`) on every model in **My Models**, paired with multi-select filter pills (capability tags, Loaded Only, Fits in VRAM, Tuned Variants).
-  - **Full `ollama launch` Harness Coverage**: Expand the built-in harness registry beyond OpenCode, Hermes Agent, Aider, and Claude Code to support all harnesses offered by `ollama launch` — including **Codex CLI (`codex`)**, **OpenClaw (`openclaw`)**, **DeepSeek Harness (`dsh`)**, **Factory Droid (`droid`)**, **Pi / Oh My Pi (`pi` / `omp`)**, **Cline CLI (`cline`)**, and **Goose (`goose`)** — each with dedicated ephemeral launch environment variables, CLI argument templates, binary health detection, and install hints (plus an optional direct `ollama launch <tool> --model <tag>` passthrough mode).
-- **Phase 8 — Linux Desktop UX, Live Hardware Telemetry & Automation**
-  - **Command Palette (`Ctrl+K`)**: Instant keyboard launcher to load/unload models, switch tabs/projects/chats, toggle proxy/daemon, or switch themes.
-  - **System Tray & Minimize-to-Tray**: Background tray icon with quick actions (loaded models list, Unload All, Start/Stop Daemon, Open Studio, Quit).
-  - **Global Quick-Chat Overlay**: Spotlight/Raycast-style floating mini-chat window summoned from anywhere on the Linux desktop via a configurable global shortcut using your active/loaded model.
-  - **Live GPU Telemetry & VRAM Graphs**: Real-time sparklines for GPU utilization, VRAM consumption, temperature, and power draw (`nvidia-smi` / `rocm-smi` / `/sys/class/drm`) in Server & Proxy and the status bar.
-  - **Smart GPU Idle & Game-Mode Auto-Unload**: Automatically unload models after desktop idle or when launching fullscreen games / Linux `gamemode` so VRAM is freed immediately without manual intervention.
-  - **Settings Profile Export / Import**: Backup and restore appearance themes, model defaults, MCP/skill definitions, custom harnesses, hosts, and daemon configuration as a portable JSON profile (excluding encrypted secrets).
-- **Phase 9 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet**
-  - **Visual Modelfile Editor & Builder**: Inspect and edit any installed model's Modelfile (`SYSTEM`, `TEMPLATE`, `PARAMETER`, `ADAPTER` LoRAs) with live `/api/create` build progress.
-  - **Local GGUF / Safetensors Importer**: Drag-and-drop local `.gguf` files directly into Ollama without manual CLI Modelfile authoring.
-  - **Model Update Checker, Registry Push & Ollama Cloud**: Detect upstream updates for installed models ("Update Available" badge), push custom Modelfile builds to `ollama.com` or private OCI registries (`POST /api/push`), and first-class handling of `:cloud` models.
-  - **One-Click Apply to `ollama.service`**: Write `/etc/systemd/system/ollama.service.d/override.conf`, run `systemctl daemon-reload`, and restart `ollama.service` in a single PolicyKit-authenticated action.
-  - **Model Disk & Cache Manager**: Inspect `OLLAMA_MODELS` blob storage usage, identify orphaned/duplicate layers, and assist with migrating model storage directories.
-  - **Remote SSH Tunnel Manager & Multi-Host Failover**: Built-in `ssh -L` tunnel helper for connecting securely to remote GPU/homelab Ollama servers plus configurable automatic fallback rules (e.g., local GPU → homelab host → cloud API).
-- **Phase 10 — Chat Evaluation, Structured Outputs, Local RAG & Voice**
-  - **Side-by-Side Model Compare ("Arena" Mode)**: Send a single prompt to two models simultaneously to compare output quality, TTFT, and tok/s side by side.
-  - **Built-in Model Benchmark Suite**: Standardized local benchmarks (coding, reasoning, JSON adherence, long-context recall) with saved hardware leaderboards.
-  - **Batch Prompt / Dataset Runner**: Run CSV or JSONL prompt datasets through selected models with concurrency control and export structured results for evaluation and regression testing.
-  - **Structured Output / JSON Schema Builder**: Visual JSON Schema editor backed by Ollama's native `format` JSON-grammar constraint to test, validate, and export guaranteed structured outputs.
-  - **Local RAG / Document & Folder Chat**: Attach PDFs, Markdown, or local code folders indexed with Ollama `/api/embed` (`nomic-embed-text`, `bge-m3`, etc.) and local SQLite vector search.
-  - **Local Voice Input (STT) & TTS**: Fully offline speech-to-text dictation (`whisper.cpp` / Faster-Whisper) and text-to-speech playback (`Piper` / `Kokoro`) right inside Chat Playground.
-  - **Prompt & Persona Library**: Reusable system prompts and prompt templates shared across Chat Playground and Modelfile Studio.
-- **Phase 11 — Packaging, Distribution & Automated Linux Releases**
-  - Finalize and verify the **Flatpak** bundle (`io.github.jemraider21.OllamaStudio`), custom application icon, `.desktop` file, and AppStream metadata.
-  - Add native Linux distribution targets (**AppImage**, **`.deb`**, **`.rpm`**, **`.tar.gz`**) via `electron-builder`.
-  - Set up automated GitHub Actions CI/CD release workflows and Flathub submission readiness.
-- **Phase 12 — Rust-Based Native Implementation**
-  - **Rust Backend Core (`ollama-studio-core`)**: Rewrite Main Process subsystems in Rust — async Ollama/Cloud streaming engine (`reqwest`/`tokio`), inspecting HTTP proxy (`axum`/`hyper`), SQLite persistence (`rusqlite`/`sqlx`), MCP/skills runtime, embedded PTY harness manager (`portable-pty` + `flatpak-spawn --host` bridge), Linux hardware/GPU telemetry, `systemd`/PolicyKit daemon control, and Secret Service keyring storage.
-  - **Desktop Shell Migration**: Transition away from Electron to **Tauri v2** (reusing the React + TypeScript + Tailwind frontend with dramatically lower RAM usage and smaller bundles) or a fully native GPU-accelerated Rust UI (e.g., **GPUI**, **Iced**, or **Slint**).
-  - **Seamless Upgrade Path**: Maintain 100% compatibility with existing XDG config files, SQLite chat/project databases, custom themes, MCP/skills configs, and the `io.github.jemraider21.OllamaStudio` Flatpak ID.
+| Phase | Milestone | Status |
+| :--- | :--- | :--- |
+| **Phase 0** | Project Bootstrap & GitHub Setup (`phase-0`) | Completed |
+| **Phase 1** | Ollama Core, Model Library & Discovery (`phase-1`) | Completed |
+| **Phase 2** | Chat Playground (`phase-2`) | Completed |
+| **Phase 3** | Projects & Harnesses Workspace (`phase-3`) | Completed |
+| **Phase 4** | Server & Proxy, Model Tuning, Activity Console & Tiling Panes (`phase-4` / `v1.0.0`) | Completed |
+| **Phase 5** | Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5`) | Completed |
+| **Phase 6** | MCP Servers, Agent Skills & Built-in Defaults | Planned |
+| **Phase 7** | Smart Model Library & Full `ollama launch` Harness Suite | Planned |
+| **Phase 8** | Linux Desktop UX, Live Hardware Telemetry & Automation | Planned |
+| **Phase 9** | Ollama-Native Power Tools, Modelfile Studio & Remote Fleet | Planned |
+| **Phase 10** | Chat Evaluation, Structured Outputs, Local RAG & Voice | Planned |
+| **Phase 11** | Linux Packaging, Distribution & Enhanced GitHub CI/CD | Planned |
+| **Phase 12** | Auto-Updates & Session-Preserving Hot Reload | Planned |
+| **Phase 13** | Windows Support & Tag-Triggered Windows CI Builds | Planned |
+| **Phase 14** | macOS Support & Tag-Triggered macOS CI Builds | Planned |
+| **Phase 15** | Rust-Based Native Implementation | Planned |
 
 ---
 

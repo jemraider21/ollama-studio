@@ -2,7 +2,7 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–12 planned) — see [docs/SPEC.md](docs/SPEC.md) for the full specification, architecture, and roadmap.
+> **Status:** Phase 5 Complete (Phases 0–5 shipped; Phases 6–15 planned) — see [ROADMAP.md](ROADMAP.md) for the full phase checklist and [docs/SPEC.md](docs/SPEC.md) for architecture & technical specs.
 
 ## Key Features (Phases 0–5)
 
@@ -17,14 +17,24 @@ An open-source, Linux-first (Flatpak-ready) desktop application that brings an *
 
 ## Roadmap
 
-- **Phases 0–5 (Completed):** Bootstrap (`phase-0`), Library & Discovery (`phase-1`), Chat Playground (`phase-2`), Projects & Harnesses (`phase-3`), Server/Proxy, Tiling Panes & Activity Console (`phase-4` / `v1.0.0`), and Settings, Appearance Studio, Runtime Manager & Daemon Tuning (`phase-5`).
-- **Phase 6 (Planned) — MCP Servers, Agent Skills & Built-in Defaults:** Add, configure, and toggle MCP servers (stdio & HTTP/SSE) and reusable Agent Skills (`SKILL.md`) in Settings, shipping with ready-to-use defaults (Internet Web Search & Fetch, Filesystem, Git, and starter skills) plus native tool-calling cards & approval controls in Chat and optional harness sync.
-- **Phase 7 (Planned) — Smart Model Library & Full `ollama launch` Harness Suite:** LM Studio–style model groupings (**LLM**, **Vision/Multimodal**, **Reasoning/Thinking**, **Text Embedding**, **Reranker/Decision**, **Drafter/Speculative**), capability badges (`Vision`, `Tools`, `Thinking`, `Embedding`, `Code`, `Tuned Variant`), and multi-facet capability filters in **My Models**; plus expanding built-in harnesses with dedicated ephemeral launch variables to cover all `ollama launch` integrations (**Codex CLI**, **OpenClaw**, **DeepSeek Harness**, **Factory Droid**, **Pi / Oh My Pi**, **Cline CLI**, **Goose**, and optional `ollama launch` passthrough).
-- **Phase 8 (Planned) — Linux Desktop UX, Live Telemetry & Automation:** Command Palette (`Ctrl+K`), System Tray & Minimize-to-Tray, Global Quick-Chat Overlay (hotkey-summoned floating mini-chat), Live GPU/VRAM/Thermal sparkline graphs, Smart GPU Idle & Linux Game-Mode Auto-Unload, and Settings Profile Export/Import.
-- **Phase 9 (Planned) — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet:** Visual Modelfile Editor & Builder, drag-and-drop local `.gguf` importer, Check for Model Updates + Registry Push (`/api/push`) & `:cloud` support, one-click PolicyKit `override.conf` apply to `ollama.service`, Model Disk/Blob Cache Manager, and Remote SSH Tunnel Manager (`ssh -L`) with Multi-Host Failover.
-- **Phase 10 (Planned) — Chat Evaluation, Structured Outputs, Local RAG & Voice:** Side-by-Side Model Compare ("Arena"), Built-in Benchmark Suite, Batch Prompt / Dataset Runner (CSV/JSONL), Visual Structured Output / JSON Schema Builder, Local RAG Document/Folder Chat via `/api/embed`, Offline Voice Input (STT) & TTS, and Reusable Prompt/Persona Library.
-- **Phase 11 (Planned) — Packaging & Release Pipeline:** End-to-end Flatpak verification, AppImage / `.deb` / `.rpm` Linux packages, desktop icon & AppStream polish, and automated GitHub Actions releases.
-- **Phase 12 (Planned) — Rust-Based Native Implementation:** Port the backend core (Ollama client, inspecting proxy, SQLite store, PTY harness manager, MCP/skills runtime, GPU telemetry, keyring secrets) to Rust and transition the desktop shell (Tauri v2 or native Rust UI) for minimal memory footprint, faster startup, and smaller Linux/Flatpak bundles while maintaining full XDG/SQLite compatibility.
+See **[ROADMAP.md](ROADMAP.md)** for the full task-by-task breakdown of every milestone.
+
+- [x] **Phase 0 (`phase-0`) — Project Bootstrap & GitHub Setup:** Electron + React + TypeScript + Vite + Tailwind CSS v4 shell, Vitest, CI baseline, and Flatpak manifest skeleton.
+- [x] **Phase 1 (`phase-1`) — Ollama Core, Model Library & Discovery:** Zero-import local Ollama discovery, multi-host profiles, My Models, VRAM/RAM fit badges, Pull Queue, and pluggable Ollama Library / Hugging Face / Cloud AI providers.
+- [x] **Phase 2 (`phase-2`) — Chat Playground:** SQLite multi-session persistence, conversation branching, streaming Markdown/LaTeX/thinking blocks, attachments, and TTFT/tok/s telemetry.
+- [x] **Phase 3 (`phase-3`) — Projects & Harnesses Workspace:** Code & Work workspaces, embedded `xterm.js` + `node-pty` terminals with Flatpak host bridge, OpenCode / Hermes / Aider / Claude Code / custom harnesses, and ephemeral config injection.
+- [x] **Phase 4 (`phase-4` / `v1.0.0`) — Server & Proxy, Model Tuning, Activity Console & Tiling Panes:** Dedicated Loaded Models & Tuning view, inspecting `/api/*` + `/v1/*` proxy, LM Studio–style Developer Activity Console (`journalctl` tailing + JSON payloads), and drag-and-drop recursive split panes.
+- [x] **Phase 5 (`phase-5`) — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls:** 16 Dark/Light themes + live Custom Theme Editor, fonts, corner radius, global UI scaling (`85%`–`140%` + `Ctrl +/-/0`), 4-way nav rail, GitHub Ollama Linux runtime downloader, and `systemd` boot/service + power-user daemon tuning.
+- [ ] **Phase 6 — MCP Servers, Agent Skills & Built-in Defaults:** Settings-managed MCP servers (stdio & HTTP/SSE) and `SKILL.md` skills with built-in Web Search/Fetch, Filesystem, Git, starter skills, and native tool calling in Chat.
+- [ ] **Phase 7 — Smart Model Library & Full `ollama launch` Harness Suite:** LM Studio–style model groupings (LLM, Vision, Reasoning, Embedding, Reranker/Decision, Drafter), capability badges & multi-facet filters in My Models, plus built-in adapters for all `ollama launch` harnesses (Codex, OpenClaw, DeepSeek Harness, Droid, Pi/OMP, Cline, Goose).
+- [ ] **Phase 8 — Linux Desktop UX, Live Hardware Telemetry & Automation:** Command Palette (`Ctrl+K`), System Tray, Global Quick-Chat Overlay, live GPU/VRAM/thermal sparklines, Smart GPU Idle & Game-Mode Auto-Unload, and Profile Export/Import.
+- [ ] **Phase 9 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet:** Visual Modelfile Editor & Builder, local `.gguf` importer, Model Update Checker & `/api/push`, one-click PolicyKit `override.conf` apply, Disk/Cache Manager, and Remote SSH Tunnel Manager (`ssh -L`) with Multi-Host Failover.
+- [ ] **Phase 10 — Chat Evaluation, Structured Outputs, Local RAG & Voice:** Side-by-Side Model Compare ("Arena"), Benchmarks, Batch Prompt Runner (CSV/JSONL), Visual JSON Schema Builder, Local RAG via `/api/embed`, Offline Voice (STT/TTS), and Prompt Library.
+- [ ] **Phase 11 — Linux Packaging, Distribution & Enhanced GitHub CI/CD:** Enhanced `main` CI verification plus tag-triggered Linux release builds (Flatpak, AppImage, `.deb`, `.rpm`, `.tar.gz`), SHA-256 checksums, and Flathub readiness.
+- [ ] **Phase 12 — Auto-Updates & Session-Preserving Hot Reload:** Multi-source update checks (GitHub Releases & native channels) with UI hot-reload and seamless session/pane restoration so active workflows aren't interrupted.
+- [ ] **Phase 13 — Windows Support & Tag-Triggered Windows CI Builds:** Native Windows Ollama/ConPTY/GPU/startup integration, Linux-host Windows VM testing guide, and independent tag-triggered `windows-latest` NSIS/portable builds.
+- [ ] **Phase 14 — macOS Support & Tag-Triggered macOS CI Builds:** Native macOS Ollama/`launchd`/Apple Silicon Metal/Keychain integration, CI-driven verification & community testing guide, and independent tag-triggered `macos-latest` `.dmg`/`.zip` builds.
+- [ ] **Phase 15 — Rust-Based Native Implementation:** Porting backend subsystems to Rust (`ollama-studio-core`) and migrating the desktop shell (Tauri v2 or native Rust UI) with full cross-platform compatibility and zero-friction config/DB migration.
 
 ## Development
 
