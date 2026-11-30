@@ -184,7 +184,23 @@ const api: OllamaStudioApi = {
     return () => {
       ipcRenderer.removeListener('runtime:downloadProgress', handler);
     };
-  }
+  },
+
+  listMcpServers: () => ipcRenderer.invoke('mcp:listServers'),
+  saveMcpServer: (input) => ipcRenderer.invoke('mcp:saveServer', input),
+  deleteMcpServer: (serverId) => ipcRenderer.invoke('mcp:deleteServer', serverId),
+  testMcpServer: (serverId) => ipcRenderer.invoke('mcp:testServer', serverId),
+  listMcpTools: (serverIds) => ipcRenderer.invoke('mcp:listTools', serverIds),
+  importMcpJson: (rawJson) => ipcRenderer.invoke('mcp:importJson', rawJson),
+  exportMcpJson: () => ipcRenderer.invoke('mcp:exportJson'),
+  resolveToolApproval: (callId, approved) =>
+    ipcRenderer.invoke('chat:resolveToolApproval', callId, approved),
+
+  listSkills: () => ipcRenderer.invoke('skills:list'),
+  saveSkill: (input) => ipcRenderer.invoke('skills:save', input),
+  deleteSkill: (skillId) => ipcRenderer.invoke('skills:delete', skillId),
+  importSkillMarkdown: (rawMarkdown, sourcePath) =>
+    ipcRenderer.invoke('skills:importMarkdown', rawMarkdown, sourcePath)
 };
 
 contextBridge.exposeInMainWorld('ollamaStudio', api);

@@ -42,6 +42,18 @@ export interface ChatMessageMetrics {
   providerName?: string;
 }
 
+export interface ChatToolCallRecord {
+  id: string;
+  serverId: string;
+  serverName: string;
+  toolName: string;
+  argumentsJson: string;
+  status: 'pending-approval' | 'running' | 'completed' | 'denied' | 'error';
+  resultText?: string;
+  error?: string;
+  durationMs?: number;
+}
+
 export interface ChatMessage {
   id: string;
   sessionId: string;
@@ -49,6 +61,7 @@ export interface ChatMessage {
   content: string;
   thinking?: string;
   attachments: ChatAttachment[];
+  toolCalls?: ChatToolCallRecord[];
   metrics?: ChatMessageMetrics;
   createdAt: string;
 }
@@ -99,6 +112,12 @@ export interface SendChatMessageInput {
   providerId: string;
   modelId: string;
   hostId?: string;
+  /** Optional per-turn override of enabled MCP server IDs (defaults to globally enabled servers) */
+  enabledMcpServerIds?: string[];
+  /** Optional per-turn override of enabled Skill IDs (defaults to globally enabled skills) */
+  enabledSkillIds?: string[];
+  /** Optional active project directory used by built-in Filesystem / Git MCP tools */
+  workspaceRootDir?: string;
   /** When regenerating or re-running from an existing user message, skips inserting a duplicate user message */
   regenerateFromMessageId?: string;
   /** When editing an existing user message, replaces its content and truncates everything after it */
@@ -109,9 +128,10 @@ export interface ChatStreamEvent {
   streamId: string;
   sessionId: string;
   messageId: string;
-  type: 'start' | 'delta' | 'thinking' | 'done' | 'error' | 'aborted';
+  type: 'start' | 'delta' | 'thinking' | 'tool-call' | 'tool-result' | 'done' | 'error' | 'aborted';
   delta?: string;
   thinkingDelta?: string;
+  toolCall?: ChatToolCallRecord;
   metrics?: ChatMessageMetrics;
   error?: string;
   savedMessage?: ChatMessage;

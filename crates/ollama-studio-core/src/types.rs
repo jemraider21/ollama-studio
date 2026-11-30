@@ -466,6 +466,23 @@ pub struct ChatMessageMetrics {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChatToolCallRecord {
+    pub id: String,
+    pub server_id: String,
+    pub server_name: String,
+    pub tool_name: String,
+    pub arguments_json: String,
+    pub status: String, // "pending-approval" | "running" | "completed" | "denied" | "error"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChatMessage {
     pub id: String,
     pub session_id: String,
@@ -474,6 +491,8 @@ pub struct ChatMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
     pub attachments: Vec<ChatAttachment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ChatToolCallRecord>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics: Option<ChatMessageMetrics>,
     pub created_at: String,
@@ -547,6 +566,9 @@ pub struct SendChatMessageInput {
     pub provider_id: String,
     pub model_id: String,
     pub host_id: Option<String>,
+    pub enabled_mcp_server_ids: Option<Vec<String>>,
+    pub enabled_skill_ids: Option<Vec<String>>,
+    pub workspace_root_dir: Option<String>,
     pub regenerate_from_message_id: Option<String>,
     pub edit_message_id: Option<String>,
 }
@@ -566,11 +588,13 @@ pub struct ChatStreamEvent {
     pub session_id: String,
     pub message_id: String,
     #[serde(rename = "type")]
-    pub event_type: String, // "start" | "delta" | "thinking" | "done" | "error" | "aborted"
+    pub event_type: String, // "start" | "delta" | "thinking" | "tool-call" | "tool-result" | "done" | "error" | "aborted"
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delta: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking_delta: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call: Option<ChatToolCallRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics: Option<ChatMessageMetrics>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -684,6 +708,18 @@ pub struct WorkspaceFileEntry {
     pub size_bytes: Option<u64>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct HarnessMcpSkillsBundle {
+    pub mcp_config_path: Option<String>,
+    pub mcp_bridge_url: Option<String>,
+    pub opencode_mcp_map: Option<serde_json::Map<String, serde_json::Value>>,
+    pub skills_prompt: Option<String>,
+    pub skills_file_path: Option<String>,
+    pub skills_dir_path: Option<String>,
+    pub enabled_mcp_count: usize,
+    pub enabled_skill_count: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct HarnessLaunchContext {
     pub project_id: String,
@@ -699,6 +735,7 @@ pub struct HarnessLaunchContext {
     pub model_tuning: Option<OllamaModelTuningParams>,
     pub extra_env: Option<HashMap<String, String>>,
     pub config_mode: String,
+    pub mcp_skills: HarnessMcpSkillsBundle,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1309,4 +1346,119 @@ pub struct RuntimeDownloadProgress {
     pub percent: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+// ─── Phase 7: MCP Servers & Agent Skills ────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerConfig {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub built_in: bool,
+    #[serde(default)]
+    pub enabled: bool,
+    pub transport: String, // "builtin" | "stdio" | "http"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env: Option<HashMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headers: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub has_secret_token: bool,
+    #[serde(default = "default_require_approval")]
+    pub require_approval: String, // "never" | "mutating" | "always"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed_root_dir: Option<String>,
+}
+
+fn default_require_approval() -> String {
+    "mutating".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveMcpServerInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub enabled: bool,
+    pub transport: String,
+    pub command: Option<String>,
+    pub args: Option<Vec<String>>,
+    pub env: Option<HashMap<String, String>>,
+    pub url: Option<String>,
+    pub headers: Option<HashMap<String, String>>,
+    pub secret_token: Option<String>,
+    pub clear_secret_token: Option<bool>,
+    pub require_approval: Option<String>,
+    pub allowed_root_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpToolInfo {
+    pub server_id: String,
+    pub server_name: String,
+    pub name: String,
+    pub qualified_name: String,
+    pub description: String,
+    pub input_schema: serde_json::Value,
+    pub mutating: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerStatus {
+    pub server_id: String,
+    pub ok: bool,
+    pub message: String,
+    pub tool_count: usize,
+    pub tools: Vec<McpToolInfo>,
+    pub checked_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSkill {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub built_in: bool,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_skill_category")]
+    pub category: String, // "research" | "coding" | "writing" | "data" | "custom"
+    pub instructions: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recommended_servers: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+}
+
+fn default_skill_category() -> String {
+    "custom".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveAgentSkillInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub enabled: bool,
+    pub category: Option<String>,
+    pub instructions: String,
+    pub recommended_servers: Option<Vec<String>>,
+    pub source_path: Option<String>,
 }

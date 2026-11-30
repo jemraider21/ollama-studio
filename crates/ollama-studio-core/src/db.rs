@@ -1,7 +1,7 @@
 use crate::env::resolve_xdg_paths;
 use crate::types::{
     ChatAttachment, ChatInferenceParams, ChatMessage, ChatMessageMetrics, ChatSession,
-    ChatSessionSummary, CreateChatSessionInput, UpdateChatSessionInput,
+    ChatSessionSummary, ChatToolCallRecord, CreateChatSessionInput, UpdateChatSessionInput,
 };
 use anyhow::{anyhow, Result};
 use chrono::Utc;
@@ -101,6 +101,7 @@ impl ChatStore {
               content TEXT NOT NULL,
               thinking TEXT,
               attachments_json TEXT NOT NULL DEFAULT '[]',
+              tool_calls_json TEXT,
               metrics_json TEXT,
               seq INTEGER NOT NULL,
               created_at TEXT NOT NULL
@@ -127,6 +128,20 @@ impl ChatStore {
         if !col_names.iter().any(|c| c == "branch_from_message_id") {
             conn.execute(
                 "ALTER TABLE chat_sessions ADD COLUMN branch_from_message_id TEXT",
+                [],
+            )?;
+        }
+
+        let mut msg_stmt = conn.prepare("PRAGMA table_info(chat_messages)")?;
+        let msg_cols: Vec<String> = msg_stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(msg_stmt);
+
+        if !msg_cols.iter().any(|c| c == "tool_calls_json") {
+            conn.execute(
+                "ALTER TABLE chat_messages ADD COLUMN tool_calls_json TEXT",
                 [],
             )?;
         }
@@ -158,7 +173,11 @@ impl ChatStore {
     fn map_message_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         let att_raw: String = row.get("attachments_json")?;
         let met_raw: Option<String> = row.get("metrics_json")?;
+        let tc_raw: Option<String> = row.get("tool_calls_json").unwrap_or(None);
         let attachments: Vec<ChatAttachment> = serde_json::from_str(&att_raw).unwrap_or_default();
+        let tool_calls: Option<Vec<ChatToolCallRecord>> = tc_raw
+            .and_then(|s| serde_json::from_str::<Vec<ChatToolCallRecord>>(&s).ok())
+            .filter(|v| !v.is_empty());
         let metrics: Option<ChatMessageMetrics> =
             met_raw.and_then(|s| serde_json::from_str(&s).ok());
         Ok(ChatMessage {
@@ -168,6 +187,7 @@ impl ChatStore {
             content: row.get("content")?,
             thinking: row.get("thinking")?,
             attachments,
+            tool_calls,
             metrics,
             created_at: row.get("created_at")?,
         })
@@ -387,6 +407,7 @@ impl ChatStore {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn add_message(
         &self,
         session_id: &str,
@@ -395,6 +416,7 @@ impl ChatStore {
         thinking: Option<&str>,
         attachments: Vec<ChatAttachment>,
         metrics: Option<ChatMessageMetrics>,
+        tool_calls: Option<Vec<ChatToolCallRecord>>,
     ) -> Result<ChatMessage> {
         let conn = self.conn.lock().map_err(|_| anyhow!("DB lock poisoned"))?;
         let id = Uuid::new_v4().to_string();
@@ -405,12 +427,13 @@ impl ChatStore {
             |r| r.get(0),
         )?;
         let next_seq = max_seq + 1;
+        let normalized_tc = tool_calls.filter(|v| !v.is_empty());
 
         conn.execute(
             r#"
             INSERT INTO chat_messages (
-              id, session_id, role, content, thinking, attachments_json, metrics_json, seq, created_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+              id, session_id, role, content, thinking, attachments_json, tool_calls_json, metrics_json, seq, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
             "#,
             params![
                 id,
@@ -419,6 +442,7 @@ impl ChatStore {
                 content,
                 thinking,
                 serde_json::to_string(&attachments)?,
+                normalized_tc.as_ref().map(serde_json::to_string).transpose()?,
                 metrics.as_ref().map(serde_json::to_string).transpose()?,
                 next_seq,
                 now
@@ -436,6 +460,7 @@ impl ChatStore {
             content: content.to_string(),
             thinking: thinking.map(ToString::to_string),
             attachments,
+            tool_calls: normalized_tc,
             metrics,
             created_at: now,
         })
@@ -448,6 +473,7 @@ impl ChatStore {
         thinking: Option<Option<String>>,
         attachments: Option<Vec<ChatAttachment>>,
         metrics: Option<ChatMessageMetrics>,
+        tool_calls: Option<Vec<ChatToolCallRecord>>,
     ) -> Result<ChatMessage> {
         let conn = self.conn.lock().map_err(|_| anyhow!("DB lock poisoned"))?;
         let existing: ChatMessage = conn
@@ -462,19 +488,25 @@ impl ChatStore {
         let next_content = content.unwrap_or(existing.content);
         let next_thinking = thinking.unwrap_or(existing.thinking);
         let next_attachments = attachments.unwrap_or(existing.attachments);
+        let next_tool_calls = match tool_calls {
+            Some(v) if !v.is_empty() => Some(v),
+            Some(_) => None,
+            None => existing.tool_calls,
+        };
         let next_metrics = metrics.or(existing.metrics);
         let now = Utc::now().to_rfc3339();
 
         conn.execute(
             r#"
             UPDATE chat_messages
-            SET content = ?1, thinking = ?2, attachments_json = ?3, metrics_json = ?4
-            WHERE id = ?5
+            SET content = ?1, thinking = ?2, attachments_json = ?3, tool_calls_json = ?4, metrics_json = ?5
+            WHERE id = ?6
             "#,
             params![
                 next_content,
                 next_thinking,
                 serde_json::to_string(&next_attachments)?,
+                next_tool_calls.as_ref().map(serde_json::to_string).transpose()?,
                 next_metrics.as_ref().map(serde_json::to_string).transpose()?,
                 message_id
             ],
@@ -491,6 +523,7 @@ impl ChatStore {
             content: next_content,
             thinking: next_thinking,
             attachments: next_attachments,
+            tool_calls: next_tool_calls,
             metrics: next_metrics,
             created_at: existing.created_at,
         })
@@ -555,6 +588,7 @@ impl ChatStore {
                 msg.thinking.as_deref(),
                 msg.attachments.clone(),
                 msg.metrics.clone(),
+                msg.tool_calls.clone(),
             )?;
         }
 
@@ -612,6 +646,26 @@ impl ChatStore {
                 lines.push(format!("_Attachments: {names}_"));
                 lines.push(String::new());
             }
+            if let Some(ref tool_calls) = msg.tool_calls {
+                for tc in tool_calls {
+                    lines.push(format!(
+                        "<details><summary>Tool: {} ({}) — {}</summary>",
+                        tc.tool_name, tc.server_name, tc.status
+                    ));
+                    lines.push(String::new());
+                    lines.push(format!("```json\n{}\n```", tc.arguments_json));
+                    if let Some(ref res) = tc.result_text {
+                        lines.push(String::new());
+                        lines.push(res.clone());
+                    }
+                    if let Some(ref err) = tc.error {
+                        lines.push(String::new());
+                        lines.push(format!("Error: {err}"));
+                    }
+                    lines.push("</details>".to_string());
+                    lines.push(String::new());
+                }
+            }
             lines.push(msg.content.clone());
             lines.push(String::new());
             if let Some(ref metrics) = msg.metrics {
@@ -644,10 +698,10 @@ mod tests {
             })
             .unwrap();
         let m1 = store
-            .add_message(&s.summary.id, "user", "Hello Rust", None, vec![], None)
+            .add_message(&s.summary.id, "user", "Hello Rust", None, vec![], None, None)
             .unwrap();
         store
-            .add_message(&s.summary.id, "assistant", "Hi!", Some("ponder"), vec![], None)
+            .add_message(&s.summary.id, "assistant", "Hi!", Some("ponder"), vec![], None, None)
             .unwrap();
 
         let branched = store.branch_session(&s.summary.id, &m1.id).unwrap();

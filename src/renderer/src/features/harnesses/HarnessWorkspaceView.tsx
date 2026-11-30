@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Briefcase,
   Check,
@@ -10,10 +11,12 @@ import {
   GitBranch,
   GripVertical,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
   Rows2,
+  Sparkles,
   Square,
   Terminal,
   Trash2,
@@ -90,6 +93,19 @@ export function HarnessWorkspaceView({
   const setActivePtySessionId = useAppStore((s) => s.setActivePtySessionId);
   const addPtySession = useAppStore((s) => s.addPtySession);
   const removePtySession = useAppStore((s) => s.removePtySession);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
+
+  const { data: mcpServers = [] } = useQuery({
+    queryKey: ['mcp-servers'],
+    queryFn: () => window.ollamaStudio.listMcpServers()
+  });
+  const { data: agentSkills = [] } = useQuery({
+    queryKey: ['agent-skills'],
+    queryFn: () => window.ollamaStudio.listSkills()
+  });
+  const enabledMcpCount = mcpServers.filter((s) => s.enabled).length;
+  const enabledSkillCount = agentSkills.filter((s) => s.enabled).length;
 
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
@@ -555,6 +571,23 @@ export function HarnessWorkspaceView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Active MCP & Skills Bridge Indicator */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('settings');
+              setSettingsSubTab('mcp');
+            }}
+            title={`Passing ${enabledMcpCount} MCP server(s) & ${enabledSkillCount} Agent Skill(s) into launched harnesses (Claude Code, OpenCode, Aider, Hermes & Shell). Click to configure.`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+          >
+            <Plug className="h-3 w-3 text-[var(--accent)]" />
+            <span>{enabledMcpCount} MCP</span>
+            <span className="text-[var(--text-muted)]">·</span>
+            <Sparkles className="h-3 w-3 text-[var(--accent)]" />
+            <span>{enabledSkillCount} Skills</span>
+          </button>
+
           {/* Harness Selector */}
           <select
             value={activeHarness?.id ?? 'opencode'}

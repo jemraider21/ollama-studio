@@ -25,8 +25,10 @@ import { AppearanceSettingsTab } from './AppearanceSettingsTab';
 import { ChatSettingsTab } from './ChatSettingsTab';
 import { DeveloperSettingsTab } from './DeveloperSettingsTab';
 import { GeneralSettingsTab } from './GeneralSettingsTab';
+import { McpSettingsTab } from './McpSettingsTab';
 import { ModelDefaultsTab } from './ModelDefaultsTab';
 import { OllamaRuntimeTab } from './OllamaRuntimeTab';
+import { SkillsSettingsTab } from './SkillsSettingsTab';
 
 interface SettingsViewProps {
   runtimeInfo?: AppRuntimeInfo;
@@ -165,6 +167,8 @@ export function SettingsView({
             { id: 'general', label: 'General' },
             { id: 'appearance', label: 'Appearance' },
             { id: 'chat', label: 'Chat' },
+            { id: 'mcp', label: 'MCP Servers' },
+            { id: 'skills', label: 'Agent Skills' },
             { id: 'model-defaults', label: 'Model Defaults' },
             { id: 'runtime', label: 'Ollama Runtime' },
             { id: 'providers', label: 'Providers & API Keys' },
@@ -197,6 +201,12 @@ export function SettingsView({
 
       {/* Sub-tab 3: Chat Playground Settings */}
       {settingsSubTab === 'chat' && <ChatSettingsTab />}
+
+      {/* Sub-tab 3b: MCP Servers */}
+      {settingsSubTab === 'mcp' && <McpSettingsTab />}
+
+      {/* Sub-tab 3c: Agent Skills */}
+      {settingsSubTab === 'skills' && <SkillsSettingsTab />}
 
       {/* Sub-tab 4: Model Inference Defaults */}
       {settingsSubTab === 'model-defaults' && <ModelDefaultsTab />}

@@ -148,7 +148,23 @@ function createTauriStudioApi(): OllamaStudioApi {
     cancelRuntimeDownload: (id) => invoke('runtime_cancel_download', { id }),
     uninstallOllamaRuntime: (runtimeId) => invoke('runtime_uninstall', { runtimeId }),
     onRuntimeDownloadProgress: (cb) =>
-      subscribeEvent<RuntimeDownloadProgress>('runtime:downloadProgress', cb)
+      subscribeEvent<RuntimeDownloadProgress>('runtime:downloadProgress', cb),
+
+    listMcpServers: () => invoke('mcp_list_servers'),
+    saveMcpServer: (input) => invoke('mcp_save_server', { input }),
+    deleteMcpServer: (serverId) => invoke('mcp_delete_server', { serverId }),
+    testMcpServer: (serverId) => invoke('mcp_test_server', { serverId }),
+    listMcpTools: (serverIds) => invoke('mcp_list_tools', { serverIds }),
+    importMcpJson: (rawJson) => invoke('mcp_import_json', { rawJson }),
+    exportMcpJson: () => invoke('mcp_export_json'),
+    resolveToolApproval: (callId, approved) =>
+      invoke('chat_resolve_tool_approval', { callId, approved }),
+
+    listSkills: () => invoke('skills_list'),
+    saveSkill: (input) => invoke('skills_save', { input }),
+    deleteSkill: (skillId) => invoke('skills_delete', { skillId }),
+    importSkillMarkdown: (rawMarkdown, sourcePath) =>
+      invoke('skills_import_markdown', { rawMarkdown, sourcePath })
   };
 }
 

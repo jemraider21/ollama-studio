@@ -50,6 +50,14 @@ import type {
   ThemePreset
 } from './settings';
 import type {
+  AgentSkill,
+  McpServerConfig,
+  McpServerStatus,
+  McpToolInfo,
+  SaveAgentSkillInput,
+  SaveMcpServerInput
+} from './mcp';
+import type {
   InferenceModel,
   ModelSearchQuery,
   ModelSearchResult,
@@ -237,4 +245,19 @@ export interface OllamaStudioApi {
   onRuntimeDownloadProgress: (
     callback: (progress: RuntimeDownloadProgress) => void
   ) => () => void;
+
+  // Phase 7: MCP Servers, Agent Skills & Chat Tool Approvals
+  listMcpServers: () => Promise<McpServerConfig[]>;
+  saveMcpServer: (input: SaveMcpServerInput) => Promise<McpServerConfig>;
+  deleteMcpServer: (serverId: string) => Promise<void>;
+  testMcpServer: (serverId: string) => Promise<McpServerStatus>;
+  listMcpTools: (serverIds?: string[]) => Promise<McpToolInfo[]>;
+  importMcpJson: (rawJson: string) => Promise<McpServerConfig[]>;
+  exportMcpJson: () => Promise<string>;
+  resolveToolApproval: (callId: string, approved: boolean) => Promise<void>;
+
+  listSkills: () => Promise<AgentSkill[]>;
+  saveSkill: (input: SaveAgentSkillInput) => Promise<AgentSkill>;
+  deleteSkill: (skillId: string) => Promise<void>;
+  importSkillMarkdown: (rawMarkdown: string, sourcePath?: string) => Promise<AgentSkill>;
 }

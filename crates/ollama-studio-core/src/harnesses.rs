@@ -523,6 +523,34 @@ pub fn build_opencode_config_object(ctx: &HarnessLaunchContext, existing_raw: Op
         json!(format!("{provider_key}/{}", ctx.model_id)),
     );
     base_obj.insert("provider".to_string(), Value::Object(providers));
+
+    if let Some(ref mcp_map) = ctx.mcp_skills.opencode_mcp_map {
+        if !mcp_map.is_empty() {
+            let mut merged_mcp = base_obj
+                .get("mcp")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+            for (k, v) in mcp_map {
+                merged_mcp.insert(k.clone(), v.clone());
+            }
+            base_obj.insert("mcp".to_string(), Value::Object(merged_mcp));
+        }
+    }
+
+    if let Some(ref skills_file) = ctx.mcp_skills.skills_file_path {
+        let mut instructions = base_obj
+            .get("instructions")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let entry = json!(skills_file);
+        if !instructions.contains(&entry) {
+            instructions.push(entry);
+        }
+        base_obj.insert("instructions".to_string(), Value::Array(instructions));
+    }
+
     Value::Object(base_obj)
 }
 
@@ -573,6 +601,18 @@ pub fn build_harness_launch_spec(
         ("projectDir".into(), ctx.project_dir.clone()),
         ("providerName".into(), ctx.provider_name.clone()),
         ("providerId".into(), ctx.provider_id.clone()),
+        (
+            "mcpConfigPath".into(),
+            ctx.mcp_skills.mcp_config_path.clone().unwrap_or_default(),
+        ),
+        (
+            "skillsFile".into(),
+            ctx.mcp_skills.skills_file_path.clone().unwrap_or_default(),
+        ),
+        (
+            "skillsDir".into(),
+            ctx.mcp_skills.skills_dir_path.clone().unwrap_or_default(),
+        ),
     ]);
 
     let mut args: Vec<String> = harness
@@ -618,6 +658,43 @@ pub fn build_harness_launch_spec(
             "--model".to_string(),
             ctx.model_id.clone(),
         ]);
+    }
+
+    if harness.id == "claude-code" {
+        if let Some(ref mcp_path) = ctx.mcp_skills.mcp_config_path {
+            if !args.iter().any(|a| a == "--mcp-config") {
+                args.push("--mcp-config".to_string());
+                args.push(mcp_path.clone());
+            }
+        }
+        if let Some(ref skills_prompt) = ctx.mcp_skills.skills_prompt {
+            if !skills_prompt.trim().is_empty()
+                && !args.iter().any(|a| a == "--append-system-prompt")
+            {
+                args.push("--append-system-prompt".to_string());
+                args.push(skills_prompt.clone());
+            }
+        }
+    }
+
+    if harness.id == "aider" {
+        if let Some(ref skills_file) = ctx.mcp_skills.skills_file_path {
+            args.push("--read".to_string());
+            args.push(skills_file.clone());
+        }
+    }
+
+    if let Some(ref mcp_path) = ctx.mcp_skills.mcp_config_path {
+        env.insert("OLLAMA_STUDIO_MCP_CONFIG".into(), mcp_path.clone());
+    }
+    if let Some(ref bridge_url) = ctx.mcp_skills.mcp_bridge_url {
+        env.insert("OLLAMA_STUDIO_MCP_BRIDGE_URL".into(), bridge_url.clone());
+    }
+    if let Some(ref skills_file) = ctx.mcp_skills.skills_file_path {
+        env.insert("OLLAMA_STUDIO_SKILLS_FILE".into(), skills_file.clone());
+    }
+    if let Some(ref skills_dir) = ctx.mcp_skills.skills_dir_path {
+        env.insert("OLLAMA_STUDIO_SKILLS_DIR".into(), skills_dir.clone());
     }
 
     if ctx.provider_type == "anthropic" {
@@ -1250,6 +1327,7 @@ mod tests {
             model_tuning: None,
             extra_env: None,
             config_mode: "ephemeral".into(),
+            mcp_skills: crate::types::HarnessMcpSkillsBundle::default(),
         };
 
         let oc_spec = build_harness_launch_spec(opencode, &ctx);
@@ -1260,6 +1338,37 @@ mod tests {
         assert_eq!(
             h_spec.args,
             vec!["chat", "--provider", "custom", "--model", "gemma4:26b-64k"]
+        );
+
+        let claude = harnesses.iter().find(|h| h.id == "claude-code").unwrap();
+        let mut mcp_map = serde_json::Map::new();
+        mcp_map.insert(
+            "ollama-studio-builtins".into(),
+            json!({ "type": "remote", "url": "http://127.0.0.1:43210/mcp", "enabled": true }),
+        );
+        let mut ctx_with_bundle = ctx.clone();
+        ctx_with_bundle.mcp_skills = crate::types::HarnessMcpSkillsBundle {
+            mcp_config_path: Some("/tmp/bundle/mcp.json".into()),
+            mcp_bridge_url: Some("http://127.0.0.1:43210/mcp".into()),
+            opencode_mcp_map: Some(mcp_map),
+            skills_prompt: Some("# Active Agent Skills\nBe concise.".into()),
+            skills_file_path: Some("/tmp/bundle/skills.md".into()),
+            skills_dir_path: Some("/tmp/bundle/skills".into()),
+            enabled_mcp_count: 1,
+            enabled_skill_count: 1,
+        };
+        let claude_spec = build_harness_launch_spec(claude, &ctx_with_bundle);
+        assert!(claude_spec.args.contains(&"--mcp-config".to_string()));
+        assert!(claude_spec.args.contains(&"/tmp/bundle/mcp.json".to_string()));
+        assert!(claude_spec.args.contains(&"--append-system-prompt".to_string()));
+
+        let oc_with_mcp = build_harness_launch_spec(opencode, &ctx_with_bundle);
+        let oc_cfg: Value =
+            serde_json::from_str(oc_with_mcp.env.get("OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
+        assert!(oc_cfg.pointer("/mcp/ollama-studio-builtins/url").is_some());
+        assert_eq!(
+            oc_cfg.pointer("/instructions/0").and_then(|v| v.as_str()),
+            Some("/tmp/bundle/skills.md")
         );
     }
 

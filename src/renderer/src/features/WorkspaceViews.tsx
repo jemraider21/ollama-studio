@@ -242,6 +242,8 @@ export function LeftSidebarContent({
       { id: 'general' as const, label: 'General' },
       { id: 'appearance' as const, label: 'Appearance & Themes' },
       { id: 'chat' as const, label: 'Chat' },
+      { id: 'mcp' as const, label: 'MCP Servers' },
+      { id: 'skills' as const, label: 'Agent Skills' },
       { id: 'model-defaults' as const, label: 'Model Defaults' },
       { id: 'runtime' as const, label: 'Ollama Runtime' },
       { id: 'providers' as const, label: 'Providers & API Keys' },

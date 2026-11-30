@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { ChatToolCallRecord } from '@shared/types/chat';
 import type { AgentActivityStatus, PtySessionInfo } from '@shared/types/harnesses';
 import type { NavigationTab, ThemeMode } from '@shared/types/ipc';
 import type { PullJob } from '@shared/types/ollama';
@@ -19,6 +20,8 @@ export type SettingsSubTab =
   | 'general'
   | 'appearance'
   | 'chat'
+  | 'mcp'
+  | 'skills'
   | 'model-defaults'
   | 'runtime'
   | 'providers'
@@ -33,6 +36,7 @@ export interface ActiveChatStreamState {
   messageId: string;
   content: string;
   thinking: string;
+  toolCalls: ChatToolCallRecord[];
 }
 
 interface AppState {
@@ -73,10 +77,17 @@ interface AppState {
   setSettingsSubTab: (subTab: SettingsSubTab) => void;
   setPullJobs: (jobs: PullJob[]) => void;
   setActiveChatSessionId: (sessionId: string | null) => void;
-  startChatStream: (stream: Omit<ActiveChatStreamState, 'content' | 'thinking'>) => void;
+  startChatStream: (
+    stream: Omit<ActiveChatStreamState, 'content' | 'thinking' | 'toolCalls'>
+  ) => void;
   appendChatStreamDelta: (streamId: string, delta: string) => void;
   appendChatStreamThinking: (streamId: string, thinkingDelta: string) => void;
+  upsertChatStreamToolCall: (streamId: string, toolCall: ChatToolCallRecord) => void;
   clearChatStream: (streamId?: string) => void;
+  chatDisabledMcpIds: string[];
+  chatDisabledSkillIds: string[];
+  toggleChatMcpServer: (serverId: string) => void;
+  toggleChatSkill: (skillId: string) => void;
   setActiveProjectId: (projectId: string | null) => void;
   setSelectedHarnessId: (harnessId: string) => void;
   addPtySession: (session: PtySessionInfo) => void;
@@ -110,6 +121,8 @@ export const useAppStore = create<AppState>((set) => ({
   pullJobs: [],
   activeChatSessionId: null,
   activeChatStream: null,
+  chatDisabledMcpIds: [],
+  chatDisabledSkillIds: [],
   activeProjectId: null,
   selectedHarnessId: 'opencode',
   ptySessions: [],
@@ -163,7 +176,7 @@ export const useAppStore = create<AppState>((set) => ({
   setActiveChatSessionId: (activeChatSessionId) => set({ activeChatSessionId }),
   startChatStream: (stream) =>
     set({
-      activeChatStream: { ...stream, content: '', thinking: '' }
+      activeChatStream: { ...stream, content: '', thinking: '', toolCalls: [] }
     }),
   appendChatStreamDelta: (streamId, delta) =>
     set((state) => {
@@ -189,6 +202,27 @@ export const useAppStore = create<AppState>((set) => ({
         }
       };
     }),
+  upsertChatStreamToolCall: (streamId, toolCall) =>
+    set((state) => {
+      if (!state.activeChatStream || state.activeChatStream.streamId !== streamId) {
+        return state;
+      }
+      const existingIdx = state.activeChatStream.toolCalls.findIndex(
+        (t) => t.id === toolCall.id
+      );
+      const nextCalls =
+        existingIdx >= 0
+          ? state.activeChatStream.toolCalls.map((t, idx) =>
+              idx === existingIdx ? toolCall : t
+            )
+          : [...state.activeChatStream.toolCalls, toolCall];
+      return {
+        activeChatStream: {
+          ...state.activeChatStream,
+          toolCalls: nextCalls
+        }
+      };
+    }),
   clearChatStream: (streamId) =>
     set((state) => {
       if (streamId && state.activeChatStream?.streamId !== streamId) {
@@ -196,6 +230,18 @@ export const useAppStore = create<AppState>((set) => ({
       }
       return { activeChatStream: null };
     }),
+  toggleChatMcpServer: (serverId) =>
+    set((state) => ({
+      chatDisabledMcpIds: state.chatDisabledMcpIds.includes(serverId)
+        ? state.chatDisabledMcpIds.filter((id) => id !== serverId)
+        : [...state.chatDisabledMcpIds, serverId]
+    })),
+  toggleChatSkill: (skillId) =>
+    set((state) => ({
+      chatDisabledSkillIds: state.chatDisabledSkillIds.includes(skillId)
+        ? state.chatDisabledSkillIds.filter((id) => id !== skillId)
+        : [...state.chatDisabledSkillIds, skillId]
+    })),
   setActiveProjectId: (activeProjectId) => set({ activeProjectId }),
   setSelectedHarnessId: (selectedHarnessId) => set({ selectedHarnessId }),
   addPtySession: (session) =>

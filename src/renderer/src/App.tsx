@@ -47,7 +47,10 @@ function StudioRoot() {
   const startChatStream = useAppStore((s) => s.startChatStream);
   const appendChatStreamDelta = useAppStore((s) => s.appendChatStreamDelta);
   const appendChatStreamThinking = useAppStore((s) => s.appendChatStreamThinking);
+  const upsertChatStreamToolCall = useAppStore((s) => s.upsertChatStreamToolCall);
   const clearChatStream = useAppStore((s) => s.clearChatStream);
+  const chatDisabledMcpIds = useAppStore((s) => s.chatDisabledMcpIds);
+  const chatDisabledSkillIds = useAppStore((s) => s.chatDisabledSkillIds);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProjectId = useAppStore((s) => s.setActiveProjectId);
   const ptySessions = useAppStore((s) => s.ptySessions);
@@ -209,6 +212,11 @@ function StudioRoot() {
       } else if (event.type === 'thinking' && event.thinkingDelta) {
         appendChatStreamThinking(event.streamId, event.thinkingDelta);
       } else if (
+        (event.type === 'tool-call' || event.type === 'tool-result') &&
+        event.toolCall
+      ) {
+        upsertChatStreamToolCall(event.streamId, event.toolCall);
+      } else if (
         event.type === 'done' ||
         event.type === 'error' ||
         event.type === 'aborted'
@@ -225,7 +233,8 @@ function StudioRoot() {
     appendChatStreamThinking,
     clearChatStream,
     qc,
-    startChatStream
+    startChatStream,
+    upsertChatStreamToolCall
   ]);
 
   const runtimeQuery = useQuery({
@@ -288,6 +297,16 @@ function StudioRoot() {
     queryKey: ['chat-session', activeChatSessionId],
     queryFn: () => window.ollamaStudio.getChatSession(activeChatSessionId!),
     enabled: Boolean(activeChatSessionId)
+  });
+
+  const mcpServersQuery = useQuery({
+    queryKey: ['mcp-servers'],
+    queryFn: () => window.ollamaStudio.listMcpServers()
+  });
+
+  const skillsQuery = useQuery({
+    queryKey: ['agent-skills'],
+    queryFn: () => window.ollamaStudio.listSkills()
   });
 
   const projectsQuery = useQuery({
@@ -552,6 +571,13 @@ function StudioRoot() {
       setActiveChatSessionId(created.id);
     }
 
+    const activeMcpServerIds = (mcpServersQuery.data ?? [])
+      .filter((srv) => srv.enabled && !chatDisabledMcpIds.includes(srv.id))
+      .map((srv) => srv.id);
+    const activeSkillIds = (skillsQuery.data ?? [])
+      .filter((sk) => sk.enabled && !chatDisabledSkillIds.includes(sk.id))
+      .map((sk) => sk.id);
+
     await window.ollamaStudio.sendChatMessage({
       sessionId: targetSessionId,
       content: input.content,
@@ -560,7 +586,10 @@ function StudioRoot() {
       modelId: selectedModel.id,
       hostId: selectedModel.hostId,
       editMessageId: input.editMessageId,
-      regenerateFromMessageId: input.regenerateFromMessageId
+      regenerateFromMessageId: input.regenerateFromMessageId,
+      enabledMcpServerIds: activeMcpServerIds,
+      enabledSkillIds: activeSkillIds,
+      workspaceRootDir: activeProject?.rootPath
     });
 
     void qc.invalidateQueries({ queryKey: ['chat-session', targetSessionId] });

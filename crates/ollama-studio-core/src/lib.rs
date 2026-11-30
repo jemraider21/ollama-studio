@@ -5,11 +5,13 @@ pub mod db;
 pub mod env;
 pub mod hardware;
 pub mod harnesses;
+pub mod mcp;
 pub mod ollama;
 pub mod providers;
 pub mod proxy;
 pub mod secrets;
 pub mod settings;
+pub mod skills;
 pub mod types;
 
 use crate::activity::ActivityLogger;
@@ -18,6 +20,7 @@ use crate::config::{normalize_host_url, ConfigStore, DEFAULT_OLLAMA_HOST};
 use crate::db::ChatStore;
 use crate::env::{get_flatpak_id, is_running_in_flatpak, resolve_xdg_paths, FLATPAK_APP_ID};
 use crate::harnesses::{HarnessRegistry, ProjectStore, PtySessionManager};
+use crate::mcp::McpManager;
 use crate::ollama::{
     resolve_effective_ollama_context_length, OllamaDaemonManager, OllamaRuntimeManager,
     PullQueueManager,
@@ -26,11 +29,15 @@ use crate::providers::ProviderRegistry;
 use crate::proxy::InspectingProxyServer;
 use crate::secrets::SecretStore;
 use crate::settings::SettingsStore;
+use crate::skills::{build_skills_prompt_section, SkillStore};
 use crate::types::{
-    AppRuntimeInfo, HarnessLaunchContext, LaunchHarnessPtyInput, OllamaModelTuningParams,
+    AppRuntimeInfo, HarnessLaunchContext, HarnessMcpSkillsBundle, LaunchHarnessPtyInput,
+    OllamaModelTuningParams,
 };
 use anyhow::{anyhow, Result};
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub struct StudioCore {
@@ -42,6 +49,8 @@ pub struct StudioCore {
     pub pull_queue: Arc<PullQueueManager>,
     pub chat_store: Arc<ChatStore>,
     pub activity: Arc<ActivityLogger>,
+    pub mcp: Arc<McpManager>,
+    pub skills: Arc<SkillStore>,
     pub chat_stream: Arc<ChatStreamManager>,
     pub projects: Arc<ProjectStore>,
     pub harnesses: Arc<HarnessRegistry>,
@@ -63,10 +72,18 @@ impl StudioCore {
         let pull_queue = Arc::new(PullQueueManager::new());
         let chat_store = Arc::new(ChatStore::new(None)?);
         let activity = Arc::new(ActivityLogger::new());
+        let mcp = Arc::new(McpManager::new(
+            Arc::clone(&secrets),
+            Arc::clone(&activity),
+            None,
+        ));
+        let skills = Arc::new(SkillStore::new(None));
         let chat_stream = Arc::new(ChatStreamManager::new(
             Arc::clone(&chat_store),
             Arc::clone(&config),
             Arc::clone(&activity),
+            Arc::clone(&mcp),
+            Arc::clone(&skills),
         ));
         let projects = Arc::new(ProjectStore::new(None));
         let harnesses = Arc::new(HarnessRegistry::new(None));
@@ -84,7 +101,7 @@ impl StudioCore {
             "ollama",
             "info",
             None,
-            "Ollama Studio Rust Core ready — streaming requests, responses, debug payloads, VRAM snapshots, and Ollama server logs.",
+            "Ollama Studio Rust Core ready — streaming requests, responses, debug payloads, VRAM snapshots, MCP tools, Agent Skills, and Ollama server logs.",
             None,
             None,
             None,
@@ -99,6 +116,8 @@ impl StudioCore {
             pull_queue,
             chat_store,
             activity,
+            mcp,
+            skills,
             chat_stream,
             projects,
             harnesses,
@@ -134,6 +153,103 @@ impl StudioCore {
             .and_then(|h| h.headers)
     }
 
+    pub async fn materialize_harness_mcp_skills_bundle(
+        &self,
+        project_id: &str,
+        project_dir: &str,
+        include_secrets: bool,
+    ) -> HarnessMcpSkillsBundle {
+        let mut bundle = HarnessMcpSkillsBundle::default();
+        let safe_project_id: String = project_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+            .collect();
+        let bundle_dir = PathBuf::from(resolve_xdg_paths().cache_dir)
+            .join("harness-bundles")
+            .join(if safe_project_id.is_empty() {
+                "default"
+            } else {
+                &safe_project_id
+            });
+        let _ = fs::create_dir_all(&bundle_dir);
+
+        let bridge_url = if self.mcp.has_enabled_builtin_servers() {
+            self.mcp
+                .ensure_builtin_http_bridge(self.client.clone())
+                .await
+                .ok()
+        } else {
+            None
+        };
+        bundle.mcp_bridge_url = bridge_url.clone();
+
+        if let Ok((count, mcp_json)) = self.mcp.export_mcp_json_for_harness(
+            bridge_url.as_deref(),
+            Some(project_dir),
+            include_secrets,
+        ) {
+            bundle.enabled_mcp_count = count;
+            if count > 0 {
+                let mcp_path = bundle_dir.join("mcp.json");
+                if fs::write(&mcp_path, &mcp_json).is_ok() {
+                    bundle.mcp_config_path = Some(mcp_path.to_string_lossy().to_string());
+                }
+                let oc_map = self.mcp.build_opencode_mcp_map(
+                    bridge_url.as_deref(),
+                    Some(project_dir),
+                    include_secrets,
+                );
+                if !oc_map.is_empty() {
+                    bundle.opencode_mcp_map = Some(oc_map);
+                }
+            }
+        }
+
+        let enabled_skills: Vec<_> = self
+            .skills
+            .list_skills()
+            .into_iter()
+            .filter(|s| s.enabled)
+            .collect();
+        bundle.enabled_skill_count = enabled_skills.len();
+        if !enabled_skills.is_empty() {
+            if let Some(prompt) = build_skills_prompt_section(&enabled_skills) {
+                let skills_file = bundle_dir.join("skills.md");
+                if fs::write(&skills_file, &prompt).is_ok() {
+                    bundle.skills_file_path = Some(skills_file.to_string_lossy().to_string());
+                }
+                bundle.skills_prompt = Some(prompt);
+            }
+            let skills_dir = bundle_dir.join("skills");
+            if fs::create_dir_all(&skills_dir).is_ok() {
+                for sk in &enabled_skills {
+                    let safe_id: String = sk
+                        .id
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                                c
+                            } else {
+                                '-'
+                            }
+                        })
+                        .collect();
+                    let sub = skills_dir.join(&safe_id);
+                    if fs::create_dir_all(&sub).is_ok() {
+                        let md = format!(
+                            "---\nname: {}\ndescription: {}\n---\n\n{}\n",
+                            sk.name, sk.description, sk.instructions
+                        );
+                        let _ = fs::write(sub.join("SKILL.md"), md);
+                    }
+                }
+                bundle.skills_dir_path = Some(skills_dir.to_string_lossy().to_string());
+            }
+        }
+
+        bundle
+    }
+
     pub async fn resolve_harness_launch_context(
         &self,
         input: &LaunchHarnessPtyInput,
@@ -144,6 +260,9 @@ impl StudioCore {
             .ok_or_else(|| anyhow!("Project \"{}\" not found", input.project_id))?;
 
         let proxy_status = self.proxy.get_status();
+        let mcp_skills = self
+            .materialize_harness_mcp_skills_bundle(&project.id, &project.root_path, true)
+            .await;
 
         if let Some(suffix) = input.provider_id.strip_prefix("ollama-host:") {
             let host_id = input.host_id.as_deref().unwrap_or(suffix);
@@ -199,6 +318,7 @@ impl StudioCore {
                 model_tuning,
                 extra_env: project.extra_env,
                 config_mode: project.config_mode,
+                mcp_skills,
             });
         }
 
@@ -235,6 +355,7 @@ impl StudioCore {
             model_tuning: project.model_tuning,
             extra_env: project.extra_env,
             config_mode: project.config_mode,
+            mcp_skills,
         })
     }
 

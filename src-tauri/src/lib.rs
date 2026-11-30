@@ -537,6 +537,114 @@ fn chat_stop_stream(state: State<'_, AppState>, stream_id: String) {
     state.core.chat_stream.stop_stream(&stream_id);
 }
 
+#[tauri::command]
+fn chat_resolve_tool_approval(
+    state: State<'_, AppState>,
+    call_id: String,
+    approved: bool,
+) -> Result<(), String> {
+    state
+        .core
+        .chat_stream
+        .resolve_tool_approval(&call_id, approved);
+    Ok(())
+}
+
+// ─── MCP Servers & Agent Skills ─────────────────────────────────────────────
+
+#[tauri::command]
+fn mcp_list_servers(state: State<'_, AppState>) -> Vec<McpServerConfig> {
+    state.core.mcp.list_servers()
+}
+
+#[tauri::command]
+fn mcp_save_server(
+    state: State<'_, AppState>,
+    input: SaveMcpServerInput,
+) -> Result<McpServerConfig, String> {
+    state.core.mcp.save_server(input).map_err(err_str)
+}
+
+#[tauri::command]
+fn mcp_delete_server(state: State<'_, AppState>, server_id: String) -> Result<(), String> {
+    state.core.mcp.delete_server(&server_id).map_err(err_str)
+}
+
+#[tauri::command]
+async fn mcp_test_server(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> Result<McpServerStatus, String> {
+    Ok(state
+        .core
+        .mcp
+        .test_server(&state.core.client, &server_id)
+        .await)
+}
+
+#[tauri::command]
+async fn mcp_list_tools(
+    state: State<'_, AppState>,
+    server_ids: Option<Vec<String>>,
+) -> Result<Vec<McpToolInfo>, String> {
+    Ok(state
+        .core
+        .mcp
+        .list_active_tools(&state.core.client, server_ids.as_deref())
+        .await)
+}
+
+#[tauri::command]
+fn mcp_import_json(
+    state: State<'_, AppState>,
+    raw_json: String,
+) -> Result<Vec<McpServerConfig>, String> {
+    state.core.mcp.import_mcp_json(&raw_json).map_err(err_str)
+}
+
+#[tauri::command]
+async fn mcp_export_json(state: State<'_, AppState>) -> Result<String, String> {
+    if state.core.mcp.has_enabled_builtin_servers() {
+        let _ = state
+            .core
+            .mcp
+            .ensure_builtin_http_bridge(state.core.client.clone())
+            .await;
+    }
+    state.core.mcp.export_mcp_json().map_err(err_str)
+}
+
+#[tauri::command]
+fn skills_list(state: State<'_, AppState>) -> Vec<AgentSkill> {
+    state.core.skills.list_skills()
+}
+
+#[tauri::command]
+fn skills_save(
+    state: State<'_, AppState>,
+    input: SaveAgentSkillInput,
+) -> Result<AgentSkill, String> {
+    state.core.skills.save_skill(input).map_err(err_str)
+}
+
+#[tauri::command]
+fn skills_delete(state: State<'_, AppState>, skill_id: String) -> Result<(), String> {
+    state.core.skills.delete_skill(&skill_id).map_err(err_str)
+}
+
+#[tauri::command]
+fn skills_import_markdown(
+    state: State<'_, AppState>,
+    raw_markdown: String,
+    source_path: Option<String>,
+) -> Result<AgentSkill, String> {
+    state
+        .core
+        .skills
+        .import_skill_markdown(&raw_markdown, source_path)
+        .map_err(err_str)
+}
+
 // ─── Projects, Harnesses & PTY ──────────────────────────────────────────────
 
 #[tauri::command]
@@ -687,6 +795,8 @@ async fn pty_launch(
         "provider": ctx.provider_name,
         "modelId": input.model_id,
         "resolvedNumCtx": ctx.model_tuning.as_ref().map(|t| t.num_ctx),
+        "enabledMcpServers": ctx.mcp_skills.enabled_mcp_count,
+        "enabledSkills": ctx.mcp_skills.enabled_skill_count,
         "env": mask_launch_env(&spec.env)
     });
     state.core.activity.log(
@@ -1155,6 +1265,18 @@ pub fn run() {
             chat_export_session,
             chat_send_message,
             chat_stop_stream,
+            chat_resolve_tool_approval,
+            mcp_list_servers,
+            mcp_save_server,
+            mcp_delete_server,
+            mcp_test_server,
+            mcp_list_tools,
+            mcp_import_json,
+            mcp_export_json,
+            skills_list,
+            skills_save,
+            skills_delete,
+            skills_import_markdown,
             projects_list,
             projects_save,
             projects_delete,

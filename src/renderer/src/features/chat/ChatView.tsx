@@ -1,21 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Brain,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
   FileText,
   GitBranch,
   Image as ImageIcon,
+  Loader2,
   Paperclip,
   Pencil,
+  Plug,
   RotateCcw,
   Send,
+  ShieldAlert,
+  Sparkles,
   Square,
-  X
+  Wrench,
+  X,
+  XCircle
 } from 'lucide-react';
-import type { ChatAttachment, ChatMessage, ChatSession } from '@shared/types/chat';
+import type {
+  ChatAttachment,
+  ChatMessage,
+  ChatSession,
+  ChatToolCallRecord
+} from '@shared/types/chat';
 import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
@@ -143,6 +156,140 @@ function ThinkingBlock({
   );
 }
 
+function ToolCallCard({ call }: { call: ChatToolCallRecord }) {
+  const [expanded, setExpanded] = useState(call.status === 'pending-approval');
+  const [resolving, setResolving] = useState(false);
+
+  useEffect(() => {
+    if (call.status === 'pending-approval') setExpanded(true);
+  }, [call.status]);
+
+  const handleApproval = async (approved: boolean) => {
+    setResolving(true);
+    try {
+      await window.ollamaStudio.resolveToolApproval(call.id, approved);
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  let prettyArgs = call.argumentsJson;
+  try {
+    prettyArgs = JSON.stringify(JSON.parse(call.argumentsJson), null, 2);
+  } catch {
+    // Keep raw JSON string
+  }
+
+  return (
+    <div
+      className={cn(
+        'mb-2 overflow-hidden rounded-lg border text-xs',
+        call.status === 'pending-approval'
+          ? 'border-[var(--warning)]/60 bg-[var(--warning)]/10'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70'
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px]"
+        >
+          {call.status === 'running' && (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)]" />
+          )}
+          {call.status === 'pending-approval' && (
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
+          )}
+          {call.status === 'completed' && (
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
+          )}
+          {(call.status === 'error' || call.status === 'denied') && (
+            <XCircle className="h-3.5 w-3.5 shrink-0 text-[var(--danger)]" />
+          )}
+          <Wrench className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+          <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+            {call.toolName}
+          </span>
+          <span className="rounded bg-[var(--bg-panel)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+            {call.serverName}
+          </span>
+          {call.durationMs !== undefined && (
+            <span className="font-mono text-[10px] text-[var(--text-muted)]">
+              {call.durationMs}ms
+            </span>
+          )}
+          {call.status === 'pending-approval' && (
+            <span className="font-medium text-[var(--warning)]">Approval required</span>
+          )}
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          {call.status === 'pending-approval' && (
+            <>
+              <button
+                type="button"
+                disabled={resolving}
+                onClick={() => void handleApproval(false)}
+                className="rounded border border-[var(--danger)]/40 bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-50"
+              >
+                Deny
+              </button>
+              <button
+                type="button"
+                disabled={resolving}
+                onClick={() => void handleApproval(true)}
+                className="rounded bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+              >
+                Approve & Run
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            {expanded ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-app)]/70 px-3 py-2 font-mono text-[11px]">
+          <div>
+            <div className="mb-1 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+              Arguments
+            </div>
+            <pre className="max-h-36 overflow-auto whitespace-pre-wrap text-[var(--text-secondary)]">
+              {prettyArgs}
+            </pre>
+          </div>
+          {call.resultText && (
+            <div>
+              <div className="mb-1 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Tool Output
+              </div>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[var(--text-primary)]">
+                {call.resultText}
+              </pre>
+            </div>
+          )}
+          {call.error && (
+            <div className="text-[var(--danger)]">
+              <strong>Error:</strong> {call.error}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ChatView({
   session,
   childBranches,
@@ -155,7 +302,24 @@ export function ChatView({
   const selectedModel = useAppStore((s) => s.selectedModel);
   const activeChatStream = useAppStore((s) => s.activeChatStream);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const setSettingsSubTab = useAppStore((s) => s.setSettingsSubTab);
   const chatSettings = useAppStore((s) => s.appSettings.chat);
+  const chatDisabledMcpIds = useAppStore((s) => s.chatDisabledMcpIds);
+  const chatDisabledSkillIds = useAppStore((s) => s.chatDisabledSkillIds);
+  const toggleChatMcpServer = useAppStore((s) => s.toggleChatMcpServer);
+  const toggleChatSkill = useAppStore((s) => s.toggleChatSkill);
+
+  const { data: mcpServers = [] } = useQuery({
+    queryKey: ['mcp-servers'],
+    queryFn: () => window.ollamaStudio.listMcpServers()
+  });
+  const { data: agentSkills = [] } = useQuery({
+    queryKey: ['agent-skills'],
+    queryFn: () => window.ollamaStudio.listSkills()
+  });
+
+  const enabledMcpServers = mcpServers.filter((srv) => srv.enabled);
+  const enabledAgentSkills = agentSkills.filter((sk) => sk.enabled);
 
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -193,7 +357,8 @@ export function ChatView({
     session?.id,
     session?.messages.length,
     activeChatStream?.content,
-    activeChatStream?.thinking
+    activeChatStream?.thinking,
+    activeChatStream?.toolCalls.length
   ]);
 
   const handleFiles = async (files: FileList | File[]) => {
@@ -445,6 +610,9 @@ export function ChatView({
               const displayThinking = isLiveStreamingMsg
                 ? activeChatStream.thinking
                 : msg.thinking;
+              const displayToolCalls = isLiveStreamingMsg
+                ? activeChatStream.toolCalls
+                : (msg.toolCalls ?? []);
 
               const isUser = msg.role === 'user';
 
@@ -599,6 +767,15 @@ export function ChatView({
                         />
                       )}
 
+                      {/* MCP Tool Call Cards & Inline Approvals */}
+                      {displayToolCalls.length > 0 && (
+                        <div className="mb-2.5">
+                          {displayToolCalls.map((call) => (
+                            <ToolCallCard key={call.id} call={call} />
+                          ))}
+                        </div>
+                      )}
+
                       {/* Message Body */}
                       {isUser ? (
                         <div className="whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--text-primary)]">
@@ -691,6 +868,86 @@ export function ChatView({
               ))}
             </div>
           )}
+
+          {/* MCP Tools & Skills Quick-Toggle Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {enabledMcpServers.map((srv) => {
+                const active = !chatDisabledMcpIds.includes(srv.id);
+                return (
+                  <button
+                    key={srv.id}
+                    type="button"
+                    onClick={() => toggleChatMcpServer(srv.id)}
+                    title={
+                      active
+                        ? `MCP "${srv.name}" is active for this chat — click to mute`
+                        : `MCP "${srv.name}" is muted for this chat — click to enable`
+                    }
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
+                      active
+                        ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] line-through opacity-70 hover:opacity-100'
+                    )}
+                  >
+                    <Plug className="h-2.5 w-2.5" />
+                    {srv.name}
+                  </button>
+                );
+              })}
+
+              {enabledAgentSkills.map((sk) => {
+                const active = !chatDisabledSkillIds.includes(sk.id);
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    onClick={() => toggleChatSkill(sk.id)}
+                    title={
+                      active
+                        ? `Skill "${sk.name}" is active for this chat — click to mute`
+                        : `Skill "${sk.name}" is muted for this chat — click to enable`
+                    }
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
+                      active
+                        ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] line-through opacity-70 hover:opacity-100'
+                    )}
+                  >
+                    <Sparkles className="h-2.5 w-2.5 text-[var(--accent)]" />
+                    {sk.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setSettingsSubTab('mcp');
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <Plug className="h-2.5 w-2.5" />
+                MCP
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setSettingsSubTab('skills');
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <Sparkles className="h-2.5 w-2.5" />
+                Skills
+              </button>
+            </div>
+          </div>
 
           <form
             onSubmit={(e) => void handleSubmit(e)}
