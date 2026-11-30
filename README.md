@@ -2,7 +2,7 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–10 planned) — see [docs/SPEC.md](docs/SPEC.md) for the full specification, architecture, and roadmap.
+> **Status:** Phase 5 Complete (Phases 0–5 implemented; Phases 6–11 planned) — see [docs/SPEC.md](docs/SPEC.md) for the full specification, architecture, and roadmap.
 
 ## Key Features (Phases 0–5)
 
@@ -18,11 +18,12 @@ An open-source, Linux-first (Flatpak-ready) desktop application that brings an *
 ## Roadmap
 
 - **Phases 0–5 (Completed):** Bootstrap (`phase-0`), Library & Discovery (`phase-1`), Chat Playground (`phase-2`), Projects & Harnesses (`phase-3`), Server/Proxy, Tiling Panes & Activity Console (`phase-4` / `v1.0.0`), and Settings, Appearance Studio, Runtime Manager & Daemon Tuning (`phase-5`).
-- **Phase 6 (Planned) — Linux Desktop UX & Telemetry Polish:** Command Palette (`Ctrl+K`), System Tray & Minimize-to-Tray, Live GPU/VRAM/Thermal sparkline graphs, and Settings Profile Export/Import.
-- **Phase 7 (Planned) — Ollama-Native Power Tools & Modelfile Studio:** Visual Modelfile Editor & Builder, drag-and-drop local `.gguf` importer, one-click PolicyKit `override.conf` apply to `ollama.service`, and Model Disk/Blob Cache Manager.
-- **Phase 8 (Planned) — Chat Evaluation, Local RAG & Native MCP:** Side-by-Side Model Compare ("Arena"), Built-in Benchmark Suite, Local RAG Document/Folder Chat via `/api/embed`, Native MCP Server Tool Calling in Chat, and Reusable Prompt/Persona Library.
-- **Phase 9 (Planned) — Packaging & Release Pipeline:** End-to-end Flatpak verification, AppImage / `.deb` / `.rpm` Linux packages, desktop icon & AppStream polish, and automated GitHub Actions releases.
-- **Phase 10 (Planned) — Rust-Based Native Implementation:** Port the backend core (Ollama client, inspecting proxy, SQLite store, PTY harness manager, GPU telemetry, keyring secrets) to Rust and transition the desktop shell (Tauri v2 or native Rust UI) for minimal memory footprint, faster startup, and smaller Linux/Flatpak bundles while maintaining full XDG/SQLite compatibility.
+- **Phase 6 (Planned) — MCP Servers, Agent Skills & Built-in Defaults:** Add, configure, and toggle MCP servers (stdio & HTTP/SSE) and reusable Agent Skills (`SKILL.md`) in Settings, shipping with ready-to-use defaults (Internet Web Search & Fetch, Filesystem, Git, and starter skills) plus native tool-calling cards & approval controls in Chat and optional harness sync.
+- **Phase 7 (Planned) — Linux Desktop UX & Telemetry Polish:** Command Palette (`Ctrl+K`), System Tray & Minimize-to-Tray, Live GPU/VRAM/Thermal sparkline graphs, and Settings Profile Export/Import.
+- **Phase 8 (Planned) — Ollama-Native Power Tools & Modelfile Studio:** Visual Modelfile Editor & Builder, drag-and-drop local `.gguf` importer, one-click PolicyKit `override.conf` apply to `ollama.service`, and Model Disk/Blob Cache Manager.
+- **Phase 9 (Planned) — Chat Evaluation, Local RAG & Prompt Library:** Side-by-Side Model Compare ("Arena"), Built-in Benchmark Suite, Local RAG Document/Folder Chat via `/api/embed`, and Reusable Prompt/Persona Library.
+- **Phase 10 (Planned) — Packaging & Release Pipeline:** End-to-end Flatpak verification, AppImage / `.deb` / `.rpm` Linux packages, desktop icon & AppStream polish, and automated GitHub Actions releases.
+- **Phase 11 (Planned) — Rust-Based Native Implementation:** Port the backend core (Ollama client, inspecting proxy, SQLite store, PTY harness manager, MCP/skills runtime, GPU telemetry, keyring secrets) to Rust and transition the desktop shell (Tauri v2 or native Rust UI) for minimal memory footprint, faster startup, and smaller Linux/Flatpak bundles while maintaining full XDG/SQLite compatibility.
 
 ## Development
 
