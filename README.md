@@ -2,7 +2,7 @@
 
 An open-source, Linux-first (Flatpak-ready) desktop application that brings an **LM Studio–class experience** to **Ollama**, paired with a **harness-agnostic agent workspace** inspired by LM Studio Bionic.
 
-> **Status:** Phase 5 Complete (Phases 0–5 shipped on Electron baseline `last-electron-impl-commit`; Phases 6–16 planned, starting with the Rust migration) — see [docs/ROADMAP.md](docs/ROADMAP.md) for the full phase checklist and [docs/SPEC.md](docs/SPEC.md) for architecture & technical specs.
+> **Status:** Phase 5 Complete (Phases 0–5 shipped on Electron baseline `phase-5-last-electron-impl-commit`; Phases 6–16 planned, starting with the Rust migration) — see [docs/ROADMAP.md](docs/ROADMAP.md) for the full phase checklist and [docs/SPEC.md](docs/SPEC.md) for architecture & technical specs.
 
 ## Key Features (Phases 0–5)
 
@@ -24,7 +24,7 @@ See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the full task-by-task breakdown o
 - [x] **Phase 2 (`phase-2`) — Chat Playground:** SQLite multi-session persistence, conversation branching, streaming Markdown/LaTeX/thinking blocks, attachments, and TTFT/tok/s telemetry.
 - [x] **Phase 3 (`phase-3`) — Projects & Harnesses Workspace:** Code & Work workspaces, embedded `xterm.js` + `node-pty` terminals with Flatpak host bridge, OpenCode / Hermes / Aider / Claude Code / custom harnesses, and ephemeral config injection.
 - [x] **Phase 4 (`phase-4` / `v1.0.0`) — Server & Proxy, Model Tuning, Activity Console & Tiling Panes:** Dedicated Loaded Models & Tuning view, inspecting `/api/*` + `/v1/*` proxy, LM Studio–style Developer Activity Console (`journalctl` tailing + JSON payloads), and drag-and-drop recursive split panes.
-- [x] **Phase 5 (`phase-5` / `last-electron-impl-commit`) — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls:** 16 Dark/Light themes + live Custom Theme Editor, fonts, corner radius, global UI scaling (`85%`–`140%` + `Ctrl +/-/0`), 4-way nav rail, GitHub Ollama Linux runtime downloader, and `systemd` boot/service + power-user daemon tuning.
+- [x] **Phase 5 (`phase-5` / `phase-5-last-electron-impl-commit`) — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls:** 16 Dark/Light themes + live Custom Theme Editor, fonts, corner radius, global UI scaling (`85%`–`140%` + `Ctrl +/-/0`), 4-way nav rail, GitHub Ollama Linux runtime downloader, and `systemd` boot/service + power-user daemon tuning.
 - [ ] **Phase 6 *(Next)* — Rust-Based Native Implementation:** Port backend subsystems to Rust (`ollama-studio-core`) and migrate the desktop shell (Tauri v2 or native Rust UI) with full Phase 0–5 parity and zero-friction XDG/SQLite/Flatpak compatibility.
 - [ ] **Phase 7 — MCP Servers, Agent Skills & Built-in Defaults:** Settings-managed MCP servers (stdio & HTTP/SSE) and `SKILL.md` skills with built-in Web Search/Fetch, Filesystem, Git, starter skills, and native tool calling in Chat.
 - [ ] **Phase 8 — Smart Model Library & Full `ollama launch` Harness Suite:** LM Studio–style model groupings (LLM, Vision, Reasoning, Embedding, Reranker/Decision, Drafter), capability badges & multi-facet filters in My Models, plus built-in adapters for all `ollama launch` harnesses (Codex, OpenClaw, DeepSeek Harness, Droid, Pi/OMP, Cline, Goose).

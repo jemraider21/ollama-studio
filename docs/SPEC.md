@@ -1,6 +1,6 @@
 # Ollama Studio — Software Specification
 
-> **Status:** Phase 5 Complete (Phases 0–5 shipped on Electron baseline `last-electron-impl-commit`; Phases 6–16 tracked in [ROADMAP.md](ROADMAP.md))  
+> **Status:** Phase 5 Complete (Phases 0–5 shipped on Electron baseline `phase-5-last-electron-impl-commit`; Phases 6–16 tracked in [ROADMAP.md](ROADMAP.md))  
 > **License:** GPL-3.0  
 > **Target Platform:** Linux (Flatpak-first — `io.github.jemraider21.OllamaStudio`, Electron desktop application)  
 > **Stack:** Electron · React · TypeScript · Vite · Tailwind CSS · SQLite · xterm.js / node-pty  
@@ -288,7 +288,7 @@ The authoritative, checkbox-tracked development roadmap lives in **[docs/ROADMAP
 | **Phase 2** | Chat Playground (`phase-2`) | Completed |
 | **Phase 3** | Projects & Harnesses Workspace (`phase-3`) | Completed |
 | **Phase 4** | Server & Proxy, Model Tuning, Activity Console & Tiling Panes (`phase-4` / `v1.0.0`) | Completed |
-| **Phase 5** | Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5` / `last-electron-impl-commit`) | Completed |
+| **Phase 5** | Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5` / `phase-5-last-electron-impl-commit`) | Completed |
 | **Phase 6** | **Rust-Based Native Implementation** *(Next Up)* | Planned |
 | **Phase 7** | MCP Servers, Agent Skills & Built-in Defaults | Planned |
 | **Phase 8** | Smart Model Library & Full `ollama launch` Harness Suite | Planned |

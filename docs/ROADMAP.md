@@ -1,6 +1,6 @@
 # Ollama Studio — Development Roadmap
 
-> **Progress:** **6 of 17 phases completed** (Phases 0–5 shipped on the Electron baseline — tagged `last-electron-impl-commit`; Phases 6–16 planned, starting with the Rust native migration)  
+> **Progress:** **6 of 17 phases completed** (Phases 0–5 shipped on the Electron baseline — tagged `phase-5-last-electron-impl-commit`; Phases 6–16 planned, starting with the Rust native migration)  
 > See [SPEC.md](SPEC.md) for the software architecture and technical specification.
 
 ---
@@ -43,7 +43,7 @@
 - [x] LM Studio–style **Developer Activity Console** (`[DEBUG]`/`[INFO]`/`[OK]`/`[WARN]`/`[ERROR]`) with expandable inline JSON request/response payloads and live host `journalctl -u ollama` tailing
 - [x] Drag-and-drop **recursive binary tiling split panes** in **Projects & Harnesses** with resizable dividers and native Linux/Wayland clipboard copy/paste
 
-### Phase 5 — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5` / `last-electron-impl-commit`)
+### Phase 5 — Application Settings, Appearance Studio, Runtime Manager & Daemon Controls (`phase-5` / `phase-5-last-electron-impl-commit`)
 - [x] Full LM Studio–style Settings suite (**General**, **Appearance & Themes**, **Chat**, **Model Defaults**, **Ollama Runtime**, **Providers & API Keys**, **Ollama Hosts**, **Developer**, **Hardware & Environment**)
 - [x] **Appearance Studio**: 16 balanced built-in themes (8 Dark + 8 Light), live Custom Theme Editor with JSON import/export, UI & monospace font controls, 4-way dockable navigation rail (`left`/`right`/`top`/`bottom`), corner radius presets & `0–20px` slider, and global **UI Element Scaling** (`85%`–`140%` via Electron zoom factor + `Ctrl +/-/0`)
 - [x] **Ollama Runtime Manager**: browse, download, extract, switch, and uninstall official Linux Ollama releases (Standard & ROCm) directly from GitHub
