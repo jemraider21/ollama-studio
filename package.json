@@ -13,7 +13,13 @@
   "scripts": {
     "postinstall": "install-electron",
     "dev": "electron-vite dev",
+    "dev:web": "vite --config vite.config.ts",
     "build": "electron-vite build",
+    "build:web": "vite build --config vite.config.ts",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "rust:test": "cargo test --workspace",
+    "rust:check": "cargo check --workspace",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
@@ -23,6 +29,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.0",
+    "@tauri-apps/api": "^2.13.0",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "clsx": "^2.1.1",
@@ -36,6 +43,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.8",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.6",
     "@types/react-dom": "^19.1.5",

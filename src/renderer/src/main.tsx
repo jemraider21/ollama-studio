@@ -1,7 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { initStudioBridge } from './lib/studioBridge';
 import './styles/globals.css';
+
+initStudioBridge();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
