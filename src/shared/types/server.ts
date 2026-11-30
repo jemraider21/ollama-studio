@@ -73,8 +73,15 @@ export interface OllamaDaemonState {
   recentLogs: string[];
 }
 
-export type ActivityCategory = 'model' | 'chat' | 'proxy' | 'harness' | 'ollama';
-export type ActivityLevel = 'info' | 'success' | 'warn' | 'error';
+export type ActivityCategory =
+  | 'request'
+  | 'response'
+  | 'model'
+  | 'chat'
+  | 'proxy'
+  | 'harness'
+  | 'ollama';
+export type ActivityLevel = 'debug' | 'info' | 'success' | 'warn' | 'error';
 
 export interface ActivityLogEntry {
   id: string;
@@ -84,6 +91,8 @@ export interface ActivityLogEntry {
   model?: string | null;
   message: string;
   detail?: string;
+  payloadLabel?: string;
+  payload?: string;
 }
 
 export interface ActivityStreamState {

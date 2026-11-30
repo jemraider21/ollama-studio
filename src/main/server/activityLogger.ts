@@ -8,9 +8,47 @@ import type {
 } from '@shared/types/server';
 import { buildHostSpawnCommand } from '../env/runtime';
 
-const MAX_ACTIVITY_ENTRIES = 400;
+const MAX_ACTIVITY_ENTRIES = 500;
+const MAX_PAYLOAD_CHARS = 16_000;
 
 type ActivityListener = (state: ActivityStreamState) => void;
+
+export function formatLogPayload(value: unknown): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const pretty = JSON.stringify(JSON.parse(trimmed), null, 2);
+        return pretty.length > MAX_PAYLOAD_CHARS
+          ? `${pretty.slice(0, MAX_PAYLOAD_CHARS)}\n… [truncated]`
+          : pretty;
+      } catch {
+        // Return raw text if not valid JSON
+      }
+    }
+    return value.length > MAX_PAYLOAD_CHARS
+      ? `${value.slice(0, MAX_PAYLOAD_CHARS)}\n… [truncated]`
+      : value;
+  }
+
+  try {
+    const pretty = JSON.stringify(
+      value,
+      (_key, val: unknown) => {
+        if (typeof val === 'string' && val.length > 4000) {
+          return `${val.slice(0, 4000)}… [${val.length} chars]`;
+        }
+        return val;
+      },
+      2
+    );
+    return pretty.length > MAX_PAYLOAD_CHARS
+      ? `${pretty.slice(0, MAX_PAYLOAD_CHARS)}\n… [truncated]`
+      : pretty;
+  } catch {
+    return String(value);
+  }
+}
 
 export function inferOllamaLogLevel(line: string): ActivityLevel {
   const lower = line.toLowerCase();
@@ -25,6 +63,9 @@ export function inferOllamaLogLevel(line: string): ActivityLevel {
   }
   if (lower.includes('level=warn') || lower.includes('warn:') || /\b4\d{2}\b/.test(line)) {
     return 'warn';
+  }
+  if (lower.includes('level=debug') || lower.includes('debug:')) {
+    return 'debug';
   }
   return 'info';
 }
@@ -58,7 +99,14 @@ export class ActivityLogger {
     model?: string | null;
     message: string;
     detail?: string;
+    payloadLabel?: string;
+    payload?: unknown;
   }): ActivityLogEntry {
+    const formattedPayload =
+      input.payload !== undefined && input.payload !== null
+        ? formatLogPayload(input.payload)
+        : undefined;
+
     const entry: ActivityLogEntry = {
       id: randomUUID(),
       timestamp: new Date().toISOString(),
@@ -66,7 +114,9 @@ export class ActivityLogger {
       level: input.level ?? 'info',
       model: input.model ?? null,
       message: input.message,
-      detail: input.detail
+      detail: input.detail,
+      payloadLabel: input.payloadLabel,
+      payload: formattedPayload
     };
 
     this.entries.push(entry);

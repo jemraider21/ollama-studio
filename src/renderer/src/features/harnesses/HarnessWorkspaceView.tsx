@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Briefcase,
   Check,
@@ -32,8 +32,23 @@ import type {
 import { cn } from '@renderer/lib/cn';
 import { useAppStore } from '@renderer/store/useAppStore';
 import { AgentStatusDot, AgentStatusPill } from './AgentStatusBadge';
+import {
+  assignSessionToLeaf,
+  collectLeaves,
+  createLeafPane,
+  dropSessionOntoLeaf,
+  findLeafById,
+  findLeafBySession,
+  reconcilePaneTree,
+  removeLeafPane,
+  splitLeafPane,
+  updateSplitRatio,
+  type PaneDropZone,
+  type PaneNode,
+  type SplitDirection
+} from './paneTree';
 import { clearPtyBuffer } from './ptyBuffer';
-import { TerminalPane } from './TerminalPane';
+import { SplitPaneRenderer } from './SplitPaneRenderer';
 
 interface HarnessWorkspaceViewProps {
   project: ProjectWorkspace | null;
@@ -71,15 +86,15 @@ export function HarnessWorkspaceView({
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
 
-  // Split-pane terminal layout & drag-and-drop state
-  const [splitLayout, setSplitLayout] = useState<'single' | 'horizontal' | 'vertical'>('single');
-  const [secondaryPtySessionId, setSecondaryPtySessionId] = useState<string | null>(null);
-  const [focusedPane, setFocusedPane] = useState<'primary' | 'secondary'>('primary');
-  const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
-  const [dropZone, setDropZone] = useState<
-    'left' | 'right' | 'top' | 'bottom' | 'center' | null
-  >(null);
-  const stageRef = useRef<HTMLDivElement>(null);
+  // Recursive tiling pane tree state (persisted per project while app runs)
+  const [paneTreesByProject, setPaneTreesByProject] = useState<
+    Record<string, PaneNode>
+  >({});
+  const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
+  const [draggingPayload, setDraggingPayload] = useState<{
+    sessionId: string;
+    sourcePaneId?: string | null;
+  } | null>(null);
 
   // Project Config Sync Modal state
   const [configPreview, setConfigPreview] = useState<ProjectConfigPreview | null>(null);
@@ -103,33 +118,80 @@ export function HarnessWorkspaceView({
     }
   }, [project?.id, project?.defaultHarnessId, setSelectedHarnessId]);
 
-  const projectSessions = project
-    ? ptySessions.filter((s) => s.projectId === project.id)
-    : [];
+  const projectSessions = useMemo(
+    () => (project ? ptySessions.filter((s) => s.projectId === project.id) : []),
+    [project, ptySessions]
+  );
 
-  // Keep active & secondary PTY tabs aligned to current project
+  const projectSessionIdsKey = projectSessions.map((s) => s.sessionId).join('|');
+
+  const rawProjectTree = project ? paneTreesByProject[project.id] ?? null : null;
+  const activePaneTree = useMemo(() => {
+    if (!project || projectSessions.length === 0) return null;
+    return reconcilePaneTree(
+      rawProjectTree,
+      projectSessions.map((s) => s.sessionId)
+    );
+  }, [project, projectSessions, rawProjectTree]);
+
+  const paneLeaves = useMemo(
+    () => (activePaneTree ? collectLeaves(activePaneTree) : []),
+    [activePaneTree]
+  );
+
+  const paneIndexByLeafId = useMemo(() => {
+    const map = new Map<string, number>();
+    paneLeaves.forEach((leaf, idx) => map.set(leaf.id, idx + 1));
+    return map;
+  }, [paneLeaves]);
+
+  const paneIndexBySessionId = useMemo(() => {
+    const map = new Map<string, number>();
+    paneLeaves.forEach((leaf, idx) => {
+      if (leaf.sessionId) map.set(leaf.sessionId, idx + 1);
+    });
+    return map;
+  }, [paneLeaves]);
+
+  const effectiveFocusedPaneId = useMemo(() => {
+    if (focusedPaneId && paneLeaves.some((l) => l.id === focusedPaneId)) {
+      return focusedPaneId;
+    }
+    return paneLeaves[0]?.id ?? null;
+  }, [focusedPaneId, paneLeaves]);
+
+  // Keep active PTY session & pane tree synced with current project sessions
   useEffect(() => {
     if (!project) return;
-    if (
-      projectSessions.length > 0 &&
-      !projectSessions.some((s) => s.sessionId === activePtySessionId)
-    ) {
-      setActivePtySessionId(projectSessions[projectSessions.length - 1].sessionId);
-    }
-    if (
-      secondaryPtySessionId &&
-      !projectSessions.some((s) => s.sessionId === secondaryPtySessionId)
-    ) {
-      const replacement = projectSessions.find((s) => s.sessionId !== activePtySessionId);
-      if (replacement) {
-        setSecondaryPtySessionId(replacement.sessionId);
-      } else {
-        setSecondaryPtySessionId(null);
-        setSplitLayout('single');
-        setFocusedPane('primary');
+    const validIds = projectSessions.map((s) => s.sessionId);
+    if (validIds.length === 0) {
+      if (paneTreesByProject[project.id]) {
+        setPaneTreesByProject((prev) => {
+          const next = { ...prev };
+          delete next[project.id];
+          return next;
+        });
       }
+      return;
     }
-  }, [activePtySessionId, project, projectSessions, secondaryPtySessionId, setActivePtySessionId]);
+    if (!validIds.includes(activePtySessionId ?? '')) {
+      setActivePtySessionId(validIds[validIds.length - 1]);
+    }
+    setPaneTreesByProject((prev) => {
+      const reconciled = reconcilePaneTree(prev[project.id] ?? null, validIds);
+      if (!reconciled) return prev;
+      return { ...prev, [project.id]: reconciled };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id, projectSessionIdsKey]);
+
+  const updateProjectTree = (updater: (current: PaneNode) => PaneNode) => {
+    if (!project || !activePaneTree) return;
+    setPaneTreesByProject((prev) => {
+      const base = prev[project.id] ?? activePaneTree;
+      return { ...prev, [project.id]: updater(base) };
+    });
+  };
 
   const activeHarness =
     harnesses.find((h) => h.id === selectedHarnessId) ?? harnesses[0];
@@ -147,7 +209,7 @@ export function HarnessWorkspaceView({
 
   const handleLaunchHarness = async (
     overrideHarnessId?: string,
-    options?: { targetPane?: 'primary' | 'secondary' }
+    options?: { targetLeafId?: string; splitFromLeafId?: string; splitDirection?: SplitDirection }
   ) => {
     if (!project) return;
     const targetHarnessId = overrideHarnessId ?? activeHarness?.id ?? 'shell';
@@ -157,7 +219,6 @@ export function HarnessWorkspaceView({
     setLaunching(true);
     setLaunchError(null);
     try {
-      const prevActiveId = activePtySessionId;
       const session = await window.ollamaStudio.launchHarnessPty({
         projectId: project.id,
         harnessId: targetHarnessId,
@@ -166,15 +227,48 @@ export function HarnessWorkspaceView({
         hostId: selectedModel?.hostId
       });
       addPtySession(session);
-      if (options?.targetPane === 'secondary') {
-        if (prevActiveId) {
-          setActivePtySessionId(prevActiveId);
+
+      setPaneTreesByProject((prev) => {
+        const current = prev[project.id] ?? activePaneTree;
+        if (!current) {
+          const leaf = createLeafPane(session.sessionId);
+          setFocusedPaneId(leaf.id);
+          return { ...prev, [project.id]: leaf };
         }
-        setSecondaryPtySessionId(session.sessionId);
-        setFocusedPane('secondary');
-      } else {
-        setFocusedPane('primary');
-      }
+        if (options?.splitFromLeafId && options.splitDirection) {
+          const { tree, createdLeafId } = splitLeafPane(
+            current,
+            options.splitFromLeafId,
+            options.splitDirection,
+            session.sessionId,
+            'after'
+          );
+          setFocusedPaneId(createdLeafId);
+          return { ...prev, [project.id]: tree };
+        }
+        if (options?.targetLeafId && findLeafById(current, options.targetLeafId)) {
+          setFocusedPaneId(options.targetLeafId);
+          return {
+            ...prev,
+            [project.id]: assignSessionToLeaf(
+              current,
+              options.targetLeafId,
+              session.sessionId
+            )
+          };
+        }
+        const targetId = effectiveFocusedPaneId ?? collectLeaves(current)[0]?.id;
+        if (!targetId) {
+          const leaf = createLeafPane(session.sessionId);
+          setFocusedPaneId(leaf.id);
+          return { ...prev, [project.id]: leaf };
+        }
+        setFocusedPaneId(targetId);
+        return {
+          ...prev,
+          [project.id]: assignSessionToLeaf(current, targetId, session.sessionId)
+        };
+      });
     } catch (err) {
       setLaunchError(err instanceof Error ? err.message : 'Failed to launch harness');
     } finally {
@@ -182,98 +276,95 @@ export function HarnessWorkspaceView({
     }
   };
 
-  const handleToggleSplitLayout = async (nextLayout: 'horizontal' | 'vertical') => {
-    if (splitLayout === nextLayout) {
-      setSplitLayout('single');
-      setFocusedPane('primary');
+  const handleSplitLeaf = async (targetPaneId: string, direction: SplitDirection) => {
+    if (!project || !activePaneTree) return;
+    const mountedSessionIds = new Set(
+      collectLeaves(activePaneTree)
+        .map((l) => l.sessionId)
+        .filter((id): id is string => Boolean(id))
+    );
+    const spareSession = projectSessions.find(
+      (s) => !mountedSessionIds.has(s.sessionId)
+    );
+
+    if (spareSession) {
+      const { tree, createdLeafId } = splitLeafPane(
+        activePaneTree,
+        targetPaneId,
+        direction,
+        spareSession.sessionId,
+        'after'
+      );
+      setPaneTreesByProject((prev) => ({ ...prev, [project.id]: tree }));
+      setFocusedPaneId(createdLeafId);
+      setActivePtySessionId(spareSession.sessionId);
       return;
     }
 
-    setSplitLayout(nextLayout);
-    const otherSession = projectSessions.find((s) => s.sessionId !== activePtySessionId);
-    if (otherSession) {
-      setSecondaryPtySessionId(otherSession.sessionId);
-      return;
-    }
-
-    // Only one tab exists so far — auto-open a pre-configured Project Shell in the second pane
-    await handleLaunchHarness('shell', { targetPane: 'secondary' });
+    // All existing tabs are already mounted in panes — spawn a fresh Project Shell in the new pane
+    await handleLaunchHarness('shell', {
+      splitFromLeafId: targetPaneId,
+      splitDirection: direction
+    });
   };
 
-  const handleOpenInSplitPane = (sessionId: string) => {
-    if (sessionId === activePtySessionId) {
-      const other = projectSessions.find((s) => s.sessionId !== sessionId);
-      if (other) {
-        setActivePtySessionId(other.sessionId);
-      }
-    }
-    setSecondaryPtySessionId(sessionId);
-    if (splitLayout === 'single') {
-      setSplitLayout('horizontal');
-    }
-    setFocusedPane('secondary');
-  };
+  const handleDropOntoLeaf = async (targetPaneId: string, zone: PaneDropZone) => {
+    const payload = draggingPayload;
+    setDraggingPayload(null);
+    if (!project || !activePaneTree || !payload) return;
 
-  const computeDropZone = (
-    clientX: number,
-    clientY: number
-  ): 'left' | 'right' | 'top' | 'bottom' | 'center' => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0 || rect.height === 0) return 'center';
-    const rx = (clientX - rect.left) / rect.width;
-    const ry = (clientY - rect.top) / rect.height;
-    if (rx < 0.3) return 'left';
-    if (rx > 0.7) return 'right';
-    if (ry < 0.3) return 'top';
-    if (ry > 0.7) return 'bottom';
-    return 'center';
-  };
+    const result = dropSessionOntoLeaf(activePaneTree, {
+      sessionId: payload.sessionId,
+      sourcePaneId: payload.sourcePaneId,
+      targetPaneId,
+      zone
+    });
 
-  const handleDropToZone = async (
-    sessionId: string,
-    zone: 'left' | 'right' | 'top' | 'bottom' | 'center'
-  ) => {
-    if (!projectSessions.some((s) => s.sessionId === sessionId)) return;
+    setPaneTreesByProject((prev) => ({ ...prev, [project.id]: result.tree }));
+    setFocusedPaneId(result.focusedLeafId);
 
-    if (zone === 'center') {
-      if (splitLayout !== 'single' && sessionId === secondaryPtySessionId) {
-        setFocusedPane('secondary');
+    if (result.needsNewSessionForLeafId) {
+      const mounted = new Set(
+        collectLeaves(result.tree)
+          .map((l) => l.sessionId)
+          .filter((id): id is string => Boolean(id))
+      );
+      const spare = projectSessions.find((s) => !mounted.has(s.sessionId));
+      if (spare) {
+        setPaneTreesByProject((prev) => ({
+          ...prev,
+          [project.id]: assignSessionToLeaf(
+            prev[project.id] ?? result.tree,
+            result.needsNewSessionForLeafId!,
+            spare.sessionId
+          )
+        }));
+        setActivePtySessionId(spare.sessionId);
       } else {
-        setActivePtySessionId(sessionId);
-        setFocusedPane('primary');
+        await handleLaunchHarness('shell', {
+          targetLeafId: result.needsNewSessionForLeafId
+        });
       }
-      return;
-    }
-
-    const nextLayout: 'horizontal' | 'vertical' =
-      zone === 'left' || zone === 'right' ? 'horizontal' : 'vertical';
-    const otherSession =
-      (activePtySessionId && activePtySessionId !== sessionId
-        ? projectSessions.find((s) => s.sessionId === activePtySessionId)
-        : undefined) ??
-      (secondaryPtySessionId && secondaryPtySessionId !== sessionId
-        ? projectSessions.find((s) => s.sessionId === secondaryPtySessionId)
-        : undefined) ??
-      projectSessions.find((s) => s.sessionId !== sessionId);
-
-    setSplitLayout(nextLayout);
-
-    if (!otherSession) {
-      // Only 1 session exists: keep it in Pane 1 and open a fresh Project Shell in Pane 2
-      setActivePtySessionId(sessionId);
-      await handleLaunchHarness('shell', { targetPane: 'secondary' });
-      return;
-    }
-
-    if (zone === 'left' || zone === 'top') {
-      setActivePtySessionId(sessionId);
-      setSecondaryPtySessionId(otherSession.sessionId);
-      setFocusedPane('primary');
     } else {
-      setActivePtySessionId(otherSession.sessionId);
-      setSecondaryPtySessionId(sessionId);
-      setFocusedPane('secondary');
+      setActivePtySessionId(payload.sessionId);
     }
+  };
+
+  const handleCollapseToSinglePane = () => {
+    if (!project) return;
+    const focusedLeaf =
+      (effectiveFocusedPaneId && activePaneTree
+        ? findLeafById(activePaneTree, effectiveFocusedPaneId)
+        : null) ?? paneLeaves[0];
+    const targetSession =
+      focusedLeaf?.sessionId ??
+      activePtySessionId ??
+      projectSessions[projectSessions.length - 1]?.sessionId ??
+      null;
+    const leaf = createLeafPane(targetSession);
+    setPaneTreesByProject((prev) => ({ ...prev, [project.id]: leaf }));
+    setFocusedPaneId(leaf.id);
+    if (targetSession) setActivePtySessionId(targetSession);
   };
 
   const handleCloseTab = async (sessionId: string) => {
@@ -542,14 +633,13 @@ export function HarnessWorkspaceView({
         </div>
       )}
 
-      {/* Multi-Tab Terminal Strip + Split Pane Controls */}
+      {/* Multi-Tab Terminal Strip + Recursive Split-Pane Controls */}
       {projectSessions.length > 0 && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-rail)] px-2 py-1">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {projectSessions.map((sess) => {
-              const isPrimary = sess.sessionId === activePtySessionId;
-              const isSecondary =
-                splitLayout !== 'single' && sess.sessionId === secondaryPtySessionId;
+              const paneNumber = paneIndexBySessionId.get(sess.sessionId);
+              const isFocusedSession = sess.sessionId === activePtySessionId;
               return (
                 <div
                   key={sess.sessionId}
@@ -557,36 +647,32 @@ export function HarnessWorkspaceView({
                   onDragStart={(e) => {
                     e.dataTransfer.setData('text/plain', sess.sessionId);
                     e.dataTransfer.effectAllowed = 'move';
-                    setDraggingSessionId(sess.sessionId);
+                    setDraggingPayload({ sessionId: sess.sessionId, sourcePaneId: null });
                   }}
                   onDragEnd={() => {
-                    setDraggingSessionId(null);
-                    setDropZone(null);
+                    setDraggingPayload(null);
                   }}
-                  title="Click to focus · Drag onto terminal edges to create a split pane"
+                  title="Click to focus · Drag onto any pane's edges to continuously create splits"
                   onClick={() => {
-                    if (splitLayout !== 'single' && focusedPane === 'secondary') {
-                      if (sess.sessionId === activePtySessionId) {
-                        setFocusedPane('primary');
-                      } else {
-                        setSecondaryPtySessionId(sess.sessionId);
-                      }
-                    } else {
-                      if (splitLayout !== 'single' && sess.sessionId === secondaryPtySessionId) {
-                        setFocusedPane('secondary');
-                      } else {
-                        setActivePtySessionId(sess.sessionId);
-                        setFocusedPane('primary');
-                      }
+                    if (!activePaneTree) return;
+                    const existingLeaf = findLeafBySession(activePaneTree, sess.sessionId);
+                    if (existingLeaf) {
+                      setFocusedPaneId(existingLeaf.id);
+                      setActivePtySessionId(sess.sessionId);
+                    } else if (effectiveFocusedPaneId) {
+                      updateProjectTree((cur) =>
+                        assignSessionToLeaf(cur, effectiveFocusedPaneId, sess.sessionId)
+                      );
+                      setActivePtySessionId(sess.sessionId);
                     }
                   }}
                   className={cn(
                     'group flex cursor-grab items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors active:cursor-grabbing',
-                    draggingSessionId === sess.sessionId && 'opacity-50',
-                    isPrimary
-                      ? 'border-[var(--accent)]/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
-                      : isSecondary
-                        ? 'border-emerald-500/50 bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                    draggingPayload?.sessionId === sess.sessionId && 'opacity-50',
+                    isFocusedSession
+                      ? 'border-[var(--accent)]/60 bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                      : paneNumber
+                        ? 'border-emerald-500/40 bg-[var(--bg-panel)]/80 text-[var(--text-primary)]'
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   )}
                 >
@@ -602,16 +688,16 @@ export function HarnessWorkspaceView({
                       · {sess.modelId}
                     </span>
                   )}
-                  {splitLayout !== 'single' && (isPrimary || isSecondary) && (
+                  {paneLeaves.length > 1 && paneNumber && (
                     <span
                       className={cn(
                         'rounded px-1 py-0.2 font-mono text-[9px] font-semibold uppercase',
-                        isPrimary
+                        isFocusedSession
                           ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                           : 'bg-emerald-500/15 text-emerald-400'
                       )}
                     >
-                      {isPrimary ? '1' : '2'}
+                      P{paneNumber}
                     </span>
                   )}
                   {sess.activityStatus === 'needs-attention' && (
@@ -621,14 +707,27 @@ export function HarnessWorkspaceView({
                       reason={sess.statusReason}
                     />
                   )}
-                  {!isPrimary && projectSessions.length >= 2 && (
+                  {!paneNumber && effectiveFocusedPaneId && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleOpenInSplitPane(sess.sessionId);
+                        if (!project || !activePaneTree) return;
+                        const { tree, createdLeafId } = splitLeafPane(
+                          activePaneTree,
+                          effectiveFocusedPaneId,
+                          'horizontal',
+                          sess.sessionId,
+                          'after'
+                        );
+                        setPaneTreesByProject((prev) => ({
+                          ...prev,
+                          [project.id]: tree
+                        }));
+                        setFocusedPaneId(createdLeafId);
+                        setActivePtySessionId(sess.sessionId);
                       }}
-                      title="Open this tab in split pane"
+                      title="Open this tab in a new split pane"
                       className="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]"
                     >
                       <Columns2 className="h-3 w-3" />
@@ -660,18 +759,20 @@ export function HarnessWorkspaceView({
             </button>
           </div>
 
-          {/* Split-Pane Layout Controls */}
+          {/* Recursive Split-Pane Controls (act on currently focused pane) */}
           <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5">
+            {paneLeaves.length > 1 && (
+              <span className="px-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+                {paneLeaves.length} panes
+              </span>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setSplitLayout('single');
-                setFocusedPane('primary');
-              }}
-              title="Single pane view"
+              onClick={handleCollapseToSinglePane}
+              title="Collapse back to a single pane"
               className={cn(
                 'rounded p-1 transition-colors',
-                splitLayout === 'single'
+                paneLeaves.length <= 1
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               )}
@@ -680,27 +781,27 @@ export function HarnessWorkspaceView({
             </button>
             <button
               type="button"
-              onClick={() => void handleToggleSplitLayout('horizontal')}
-              title="Split side-by-side (e.g. OpenCode + Shell)"
-              className={cn(
-                'rounded p-1 transition-colors',
-                splitLayout === 'horizontal'
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              )}
+              disabled={!effectiveFocusedPaneId}
+              onClick={() => {
+                if (effectiveFocusedPaneId) {
+                  void handleSplitLeaf(effectiveFocusedPaneId, 'horizontal');
+                }
+              }}
+              title="Split focused pane right (can be repeated endlessly)"
+              className="rounded p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] disabled:opacity-40"
             >
               <Columns2 className="h-3 w-3" />
             </button>
             <button
               type="button"
-              onClick={() => void handleToggleSplitLayout('vertical')}
-              title="Split top & bottom"
-              className={cn(
-                'rounded p-1 transition-colors',
-                splitLayout === 'vertical'
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              )}
+              disabled={!effectiveFocusedPaneId}
+              onClick={() => {
+                if (effectiveFocusedPaneId) {
+                  void handleSplitLeaf(effectiveFocusedPaneId, 'vertical');
+                }
+              }}
+              title="Split focused pane down (can be repeated endlessly)"
+              className="rounded p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] disabled:opacity-40"
             >
               <Rows2 className="h-3 w-3" />
             </button>
@@ -708,57 +809,9 @@ export function HarnessWorkspaceView({
         </div>
       )}
 
-      {/* Embedded Terminal Stage (Single or Split Panes + Drag-and-Drop Overlay) or Ready-to-Launch Card */}
-      <div ref={stageRef} className="relative min-h-0 flex-1 bg-[var(--bg-rail)]">
-        {/* Visual Drag-and-Drop Split-Zone Overlay (active only while dragging a tab/pane) */}
-        {draggingSessionId && projectSessions.length > 0 && (
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              setDropZone(computeDropZone(e.clientX, e.clientY));
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setDropZone(null);
-              }
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const droppedId =
-                draggingSessionId || e.dataTransfer.getData('text/plain');
-              const zone = computeDropZone(e.clientX, e.clientY);
-              setDraggingSessionId(null);
-              setDropZone(null);
-              if (droppedId) {
-                void handleDropToZone(droppedId, zone);
-              }
-            }}
-            className="absolute inset-0 z-30 bg-black/20"
-          >
-            {dropZone && (
-              <div
-                className={cn(
-                  'pointer-events-none absolute flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--accent)] bg-[var(--accent)]/20 text-xs font-semibold text-white shadow-xl backdrop-blur-[1px] transition-all',
-                  dropZone === 'left' && 'inset-y-2 left-2 right-1/2 mr-1',
-                  dropZone === 'right' && 'inset-y-2 left-1/2 right-2 ml-1',
-                  dropZone === 'top' && 'inset-x-2 top-2 bottom-1/2 mb-1',
-                  dropZone === 'bottom' && 'inset-x-2 top-1/2 bottom-2 mt-1',
-                  dropZone === 'center' && 'inset-3'
-                )}
-              >
-                <span className="rounded-md bg-[var(--bg-panel)]/90 px-3 py-1.5 text-[var(--text-primary)] shadow">
-                  {dropZone === 'left' && 'Drop to Split Left'}
-                  {dropZone === 'right' && 'Drop to Split Right'}
-                  {dropZone === 'top' && 'Drop to Split Top'}
-                  {dropZone === 'bottom' && 'Drop to Split Bottom'}
-                  {dropZone === 'center' && 'Drop to Focus Main Pane'}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
-        {projectSessions.length === 0 ? (
+      {/* Embedded Terminal Stage (Unlimited Recursive Tiling Panes) or Ready-to-Launch Card */}
+      <div className="relative min-h-0 flex-1 bg-[var(--bg-rail)]">
+        {projectSessions.length === 0 || !activePaneTree ? (
           <div className="flex h-full items-center justify-center p-6">
             <div className="w-full max-w-xl space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
               <div className="flex items-start justify-between gap-3">
@@ -859,185 +912,45 @@ export function HarnessWorkspaceView({
               </div>
             </div>
           </div>
-        ) : splitLayout === 'single' ? (
-          projectSessions.map((sess) => (
-            <TerminalPane
-              key={sess.sessionId}
-              sessionId={sess.sessionId}
-              visible={sess.sessionId === activePtySessionId}
-            />
-          ))
         ) : (
-          <div
-            className={cn(
-              'flex h-full w-full min-h-0 min-w-0',
-              splitLayout === 'horizontal' ? 'flex-row' : 'flex-col'
-            )}
-          >
-            {/* Primary Pane */}
-            <div
-              className={cn(
-                'flex min-h-0 min-w-0 flex-1 flex-col',
-                splitLayout === 'horizontal'
-                  ? 'border-r border-[var(--border-strong)]'
-                  : 'border-b border-[var(--border-strong)]',
-                focusedPane === 'primary' && 'ring-1 ring-inset ring-[var(--accent)]/40'
-              )}
-            >
-              <div
-                draggable={Boolean(activeTabSession)}
-                onDragStart={(e) => {
-                  if (!activeTabSession) return;
-                  e.dataTransfer.setData('text/plain', activeTabSession.sessionId);
-                  e.dataTransfer.effectAllowed = 'move';
-                  setDraggingSessionId(activeTabSession.sessionId);
-                }}
-                onDragEnd={() => {
-                  setDraggingSessionId(null);
-                  setDropZone(null);
-                }}
-                className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] active:cursor-grabbing"
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <GripVertical className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
-                  <span className="rounded bg-[var(--accent-soft)] px-1 py-0.2 font-mono text-[9px] font-semibold text-[var(--accent)]">
-                    PANE 1
-                  </span>
-                  <select
-                    value={activePtySessionId ?? ''}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      if (nextId === secondaryPtySessionId) {
-                        setSecondaryPtySessionId(activePtySessionId);
-                      }
-                      setActivePtySessionId(nextId);
-                      setFocusedPane('primary');
-                    }}
-                    className="max-w-56 truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-                  >
-                    {projectSessions.map((s) => (
-                      <option key={s.sessionId} value={s.sessionId}>
-                        {s.harnessName}
-                        {s.modelId ? ` · ${s.modelId}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <span className="hidden text-[10px] text-[var(--text-muted)] xl:inline">
-                  Right-click or Ctrl+Shift+C / V
-                </span>
-              </div>
-              <div className="relative min-h-0 flex-1">
-                {activeTabSession && (
-                  <TerminalPane
-                    key={activeTabSession.sessionId}
-                    sessionId={activeTabSession.sessionId}
-                    visible={true}
-                    onFocusPane={() => setFocusedPane('primary')}
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Secondary Pane */}
-            <div
-              className={cn(
-                'flex min-h-0 min-w-0 flex-1 flex-col',
-                focusedPane === 'secondary' && 'ring-1 ring-inset ring-emerald-500/40'
-              )}
-            >
-              <div
-                draggable={Boolean(secondaryPtySessionId)}
-                onDragStart={(e) => {
-                  if (!secondaryPtySessionId) return;
-                  e.dataTransfer.setData('text/plain', secondaryPtySessionId);
-                  e.dataTransfer.effectAllowed = 'move';
-                  setDraggingSessionId(secondaryPtySessionId);
-                }}
-                onDragEnd={() => {
-                  setDraggingSessionId(null);
-                  setDropZone(null);
-                }}
-                className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] active:cursor-grabbing"
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <GripVertical className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
-                  <span className="rounded bg-emerald-500/15 px-1 py-0.2 font-mono text-[9px] font-semibold text-emerald-400">
-                    PANE 2
-                  </span>
-                  <select
-                    value={secondaryPtySessionId ?? ''}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      if (nextId === activePtySessionId) {
-                        setActivePtySessionId(secondaryPtySessionId);
-                      }
-                      setSecondaryPtySessionId(nextId);
-                      setFocusedPane('secondary');
-                    }}
-                    className="max-w-56 truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-                  >
-                    {projectSessions
-                      .filter((s) => s.sessionId !== activePtySessionId)
-                      .map((s) => (
-                        <option key={s.sessionId} value={s.sessionId}>
-                          {s.harnessName}
-                          {s.modelId ? ` · ${s.modelId}` : ''}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleLaunchHarness('shell', { targetPane: 'secondary' })
-                    }
-                    title="Launch a new Project Shell in Pane 2"
-                    className="inline-flex items-center gap-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-                  >
-                    <Plus className="h-2.5 w-2.5" />
-                    Shell
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSplitLayout('single');
-                      setFocusedPane('primary');
-                    }}
-                    title="Close split view (keeps tabs running)"
-                    className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <div className="relative min-h-0 flex-1">
-                {secondaryPtySessionId && secondaryPtySessionId !== activePtySessionId ? (
-                  <TerminalPane
-                    key={secondaryPtySessionId}
-                    sessionId={secondaryPtySessionId}
-                    visible={true}
-                    onFocusPane={() => setFocusedPane('secondary')}
-                  />
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-[var(--text-muted)]">
-                    <span>No second session selected.</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleLaunchHarness('shell', { targetPane: 'secondary' })
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Open Project Shell Here
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <SplitPaneRenderer
+            node={activePaneTree}
+            paneIndexMap={paneIndexByLeafId}
+            totalPanes={paneLeaves.length}
+            sessions={projectSessions}
+            focusedPaneId={effectiveFocusedPaneId}
+            draggingPayload={draggingPayload}
+            onFocusPane={(paneId, sessionId) => {
+              setFocusedPaneId(paneId);
+              if (sessionId) setActivePtySessionId(sessionId);
+            }}
+            onStartDragPane={(sessionId, sourcePaneId) => {
+              setDraggingPayload({ sessionId, sourcePaneId });
+            }}
+            onEndDrag={() => {
+              setDraggingPayload(null);
+            }}
+            onDropOntoLeaf={(targetPaneId, zone) => {
+              void handleDropOntoLeaf(targetPaneId, zone);
+            }}
+            onSelectSessionInLeaf={(paneId, sessionId) => {
+              updateProjectTree((cur) => assignSessionToLeaf(cur, paneId, sessionId));
+              setFocusedPaneId(paneId);
+              setActivePtySessionId(sessionId);
+            }}
+            onSplitLeaf={(paneId, direction) => {
+              void handleSplitLeaf(paneId, direction);
+            }}
+            onCloseLeaf={(paneId) => {
+              updateProjectTree((cur) => removeLeafPane(cur, paneId) ?? cur);
+            }}
+            onResizeSplit={(splitId, nextRatio) => {
+              updateProjectTree((cur) => updateSplitRatio(cur, splitId, nextRatio));
+            }}
+            onOpenShellInLeaf={(paneId) => {
+              void handleLaunchHarness('shell', { targetLeafId: paneId });
+            }}
+          />
         )}
       </div>
 

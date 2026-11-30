@@ -15,6 +15,7 @@ import {
   normalizeHostUrl,
   resolveEffectiveOllamaContextLength
 } from '../ollama/client';
+import type { ActivityLogger } from '../server/activityLogger';
 import type { ConfigStore } from '../storage/configStore';
 import { ThinkTagSplitter } from './thinkingParser';
 
@@ -67,7 +68,11 @@ interface StreamExecutionCallbacks {
     promptTokens?: number;
     completionTokens?: number;
     tokensPerSec?: number;
+    loadDurationMs?: number;
+    promptEvalDurationMs?: number;
+    evalDurationMs?: number;
   }) => void;
+  onRequestLog?: (info: { endpoint: string; payload: unknown }) => void;
 }
 
 async function consumeNdjson(
@@ -164,7 +169,22 @@ async function streamOllamaChat(
     body.format = 'json';
   }
 
-  const response = await fetch(`${normalizeHostUrl(hostUrl)}/api/chat`, {
+  const endpoint = `${normalizeHostUrl(hostUrl)}/api/chat`;
+  cb.onRequestLog?.({
+    endpoint,
+    payload: {
+      ...body,
+      messages: turns.map((turn) => ({
+        role: turn.role,
+        content: turn.text,
+        ...(turn.images.length > 0
+          ? { images: turn.images.map((img) => `<${img.mimeType} base64>`) }
+          : {})
+      }))
+    }
+  });
+
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
@@ -201,6 +221,12 @@ async function streamOllamaChat(
         typeof chunk.prompt_eval_count === 'number' ? chunk.prompt_eval_count : undefined;
       const completionTokens =
         typeof chunk.eval_count === 'number' ? chunk.eval_count : undefined;
+      const loadDurationNs =
+        typeof chunk.load_duration === 'number' ? chunk.load_duration : undefined;
+      const promptEvalDurationNs =
+        typeof chunk.prompt_eval_duration === 'number'
+          ? chunk.prompt_eval_duration
+          : undefined;
       const evalDurationNs =
         typeof chunk.eval_duration === 'number' ? chunk.eval_duration : undefined;
       const tokensPerSec =
@@ -208,7 +234,19 @@ async function streamOllamaChat(
           ? completionTokens / (evalDurationNs / 1e9)
           : undefined;
 
-      cb.onUsage({ promptTokens, completionTokens, tokensPerSec });
+      cb.onUsage({
+        promptTokens,
+        completionTokens,
+        tokensPerSec,
+        loadDurationMs:
+          loadDurationNs !== undefined ? Math.round(loadDurationNs / 1e6) : undefined,
+        promptEvalDurationMs:
+          promptEvalDurationNs !== undefined
+            ? Math.round(promptEvalDurationNs / 1e6)
+            : undefined,
+        evalDurationMs:
+          evalDurationNs !== undefined ? Math.round(evalDurationNs / 1e6) : undefined
+      });
     }
   });
 }
@@ -261,7 +299,10 @@ async function streamOpenAiCompatibleChat(
     body.response_format = { type: 'json_object' };
   }
 
-  const response = await fetch(`${baseUrl}/chat/completions`, {
+  const endpoint = `${baseUrl}/chat/completions`;
+  cb.onRequestLog?.({ endpoint, payload: body });
+
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -350,7 +391,10 @@ async function streamAnthropicChat(
     }))
   };
 
-  const response = await fetch(`${baseUrl}/messages`, {
+  const endpoint = `${baseUrl}/messages`;
+  cb.onRequestLog?.({ endpoint, payload: body });
+
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -436,6 +480,10 @@ async function streamGeminiChat(
   };
 
   const url = `${baseUrl}/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+  cb.onRequestLog?.({
+    endpoint: `${baseUrl}/models/${modelId}:streamGenerateContent`,
+    payload: body
+  });
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -486,7 +534,8 @@ export class ChatStreamManager {
 
   constructor(
     private readonly chatStore: ChatStore,
-    private readonly configStore: ConfigStore
+    private readonly configStore: ConfigStore,
+    private readonly activityLogger?: ActivityLogger
   ) {}
 
   subscribe(listener: StreamListener): () => void {
@@ -567,6 +616,9 @@ export class ChatStreamManager {
     let promptTokens: number | undefined;
     let completionTokens: number | undefined;
     let providerTokensPerSec: number | undefined;
+    let loadDurationMs: number | undefined;
+    let promptEvalDurationMs: number | undefined;
+    let evalDurationMs: number | undefined;
 
     const providerLabel = this.resolveProviderName(input.providerId, input.hostId);
 
@@ -609,6 +661,21 @@ export class ChatStreamManager {
           if (usage.promptTokens !== undefined) promptTokens = usage.promptTokens;
           if (usage.completionTokens !== undefined) completionTokens = usage.completionTokens;
           if (usage.tokensPerSec !== undefined) providerTokensPerSec = usage.tokensPerSec;
+          if (usage.loadDurationMs !== undefined) loadDurationMs = usage.loadDurationMs;
+          if (usage.promptEvalDurationMs !== undefined) {
+            promptEvalDurationMs = usage.promptEvalDurationMs;
+          }
+          if (usage.evalDurationMs !== undefined) evalDurationMs = usage.evalDurationMs;
+        },
+        onRequestLog: ({ endpoint, payload }) => {
+          this.activityLogger?.log({
+            category: 'request',
+            level: 'debug',
+            model: input.modelId,
+            message: `POST ${endpoint} (model=${input.modelId}, turns=${turns.length})`,
+            payloadLabel: 'Request JSON',
+            payload
+          });
         }
       };
 
@@ -702,6 +769,40 @@ export class ChatStreamManager {
           content: accumulatedContent,
           thinking: accumulatedThinking || undefined,
           metrics
+        });
+
+        const promptTokPerSec =
+          promptTokens && promptEvalDurationMs && promptEvalDurationMs > 0
+            ? (promptTokens / (promptEvalDurationMs / 1000)).toFixed(1)
+            : null;
+        const timingBits = [
+          loadDurationMs !== undefined ? `load ${loadDurationMs}ms` : null,
+          `TTFT ${metrics.ttftMs ?? 0}ms`,
+          promptTokens !== undefined
+            ? `prompt ${promptTokens} tok${promptTokPerSec ? ` (${promptTokPerSec} tok/s)` : ''}`
+            : null,
+          `gen ${metrics.completionTokens ?? 0} tok (${metrics.tokensPerSec ?? 0} tok/s)`,
+          `total ${totalDurationMs}ms`
+        ].filter(Boolean);
+
+        this.activityLogger?.log({
+          category: 'response',
+          level: 'success',
+          model: input.modelId,
+          message: `← Chat response (${input.modelId}): ${timingBits.join(' | ')}`,
+          payloadLabel: 'Response & Timing',
+          payload: {
+            model: input.modelId,
+            provider: providerLabel,
+            metrics: {
+              ...metrics,
+              loadDurationMs,
+              promptEvalDurationMs,
+              evalDurationMs
+            },
+            ...(accumulatedThinking ? { thinking: accumulatedThinking } : {}),
+            content: accumulatedContent
+          }
         });
 
         this.emit({

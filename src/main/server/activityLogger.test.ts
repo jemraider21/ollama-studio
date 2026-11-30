@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { ActivityLogger, inferOllamaLogLevel } from './activityLogger';
+import {
+  ActivityLogger,
+  formatLogPayload,
+  inferOllamaLogLevel
+} from './activityLogger';
 
 describe('ActivityLogger & Ollama log level inference', () => {
-  it('classifies Ollama log lines into info, warn, and error levels', () => {
+  it('classifies Ollama log lines into debug, info, warn, and error levels', () => {
+    expect(inferOllamaLogLevel('level=DEBUG msg="kv cache allocated"')).toBe('debug');
     expect(inferOllamaLogLevel('level=INFO msg="llama runner started"')).toBe('info');
     expect(inferOllamaLogLevel('level=WARN msg="context truncated"')).toBe('warn');
     expect(inferOllamaLogLevel('level=ERROR msg="CUDA out of memory"')).toBe('error');
     expect(inferOllamaLogLevel('[GIN] 2026/11/29 | 500 | POST "/api/chat"')).toBe('error');
   });
 
-  it('stores entries, notifies subscribers, and clears cleanly', () => {
+  it('pretty-prints JSON payloads and stores structured request/response entries', () => {
+    expect(formatLogPayload('{"model":"gemma4","num_ctx":65536}')).toContain(
+      '"num_ctx": 65536'
+    );
+
     const logger = new ActivityLogger();
     const seenCounts: number[] = [];
     const unsubscribe = logger.subscribe((state) => {
@@ -17,18 +26,24 @@ describe('ActivityLogger & Ollama log level inference', () => {
     });
 
     logger.log({
-      category: 'model',
-      level: 'success',
+      category: 'request',
+      level: 'debug',
       model: 'gemma-4-64k:latest',
-      message: 'Loaded model at 65,536 ctx'
+      message: 'POST /api/chat (num_ctx=65536)',
+      payloadLabel: 'Request Payload',
+      payload: { model: 'gemma-4-64k:latest', options: { num_ctx: 65536 } }
     });
     logger.log({
-      category: 'proxy',
-      level: 'info',
-      message: '→ POST /v1/chat/completions'
+      category: 'response',
+      level: 'success',
+      message: '← 200 POST /v1/chat/completions'
     });
 
-    expect(logger.getState().entries).toHaveLength(2);
+    const entries = logger.getState().entries;
+    expect(entries).toHaveLength(2);
+    expect(entries[0].level).toBe('debug');
+    expect(entries[0].payloadLabel).toBe('Request Payload');
+    expect(entries[0].payload).toContain('"num_ctx": 65536');
     expect(seenCounts).toEqual([1, 2]);
 
     logger.clear();

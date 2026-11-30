@@ -40,6 +40,7 @@ import { PtySessionManager } from '../harnesses/ptyManager';
 import {
   buildHarnessLaunchSpec,
   HarnessRegistry,
+  maskLaunchEnv,
   resolveHostBinaryPath
 } from '../harnesses/registry';
 import { getProjectGitStatus, listProjectFiles } from '../harnesses/workspaceInspector';
@@ -82,18 +83,19 @@ export function registerIpcHandlers(): void {
   const providerRegistry = new ProviderRegistry(configStore);
   const pullQueue = new PullQueueManager();
   const chatStore = new ChatStore();
-  const chatStreamManager = new ChatStreamManager(chatStore, configStore);
+  const activityLogger = new ActivityLogger();
+  const chatStreamManager = new ChatStreamManager(chatStore, configStore, activityLogger);
   const projectStore = new ProjectStore();
   const harnessRegistry = new HarnessRegistry();
   const ptyManager = new PtySessionManager();
   const inspectingProxy = new InspectingProxyServer();
   const daemonManager = new OllamaDaemonManager();
-  const activityLogger = new ActivityLogger();
 
   activityLogger.log({
     category: 'ollama',
     level: 'info',
-    message: 'Ollama Studio runtime ready — model, chat, proxy, and harness activity will stream here.'
+    message:
+      'Ollama Studio Developer Log ready — streaming requests, responses, debug payloads, VRAM snapshots, and Ollama server logs.'
   });
 
   app.on('before-quit', () => {
@@ -132,29 +134,58 @@ export function registerIpcHandlers(): void {
       seenProxyStatus.set(entry.id, entry.status);
       if (entry.status === 'in-flight') {
         activityLogger.log({
-          category: 'proxy',
-          level: 'info',
+          category: 'request',
+          level: 'debug',
           model: entry.model,
-          message: `→ ${entry.method} ${entry.path}${entry.model ? ` (${entry.model})` : ''}`
+          message: `→ [Proxy] ${entry.method} ${entry.path}${entry.model ? ` (model=${entry.model})` : ''}`,
+          payloadLabel: 'HTTP Request',
+          payload: {
+            method: entry.method,
+            path: entry.path,
+            targetUrl: entry.targetUrl,
+            headers: entry.requestHeaders,
+            body: (() => {
+              if (!entry.requestBody) return null;
+              try {
+                return JSON.parse(entry.requestBody) as unknown;
+              } catch {
+                return entry.requestBody;
+              }
+            })()
+          }
         });
       } else if (entry.status === 'completed') {
         const tokPart =
           entry.promptTokens !== null || entry.completionTokens !== null
-            ? ` · ${entry.promptTokens ?? 0}→${entry.completionTokens ?? 0} tok`
+            ? ` | ${entry.promptTokens ?? 0}→${entry.completionTokens ?? 0} tok`
             : '';
-        const ttftPart = entry.ttftMs !== null ? ` · TTFT ${entry.ttftMs}ms` : '';
+        const ttftPart = entry.ttftMs !== null ? ` | TTFT ${entry.ttftMs}ms` : '';
         activityLogger.log({
-          category: 'proxy',
+          category: 'response',
           level: 'success',
           model: entry.model,
-          message: `← ${entry.statusCode ?? 200} ${entry.method} ${entry.path} in ${entry.latencyMs ?? 0}ms${ttftPart}${tokPart}`
+          message: `← [Proxy] ${entry.statusCode ?? 200} ${entry.method} ${entry.path} (${entry.latencyMs ?? 0}ms${ttftPart}${tokPart})`,
+          payloadLabel: 'HTTP Response Preview',
+          payload: entry.responsePreview || {
+            statusCode: entry.statusCode,
+            latencyMs: entry.latencyMs,
+            ttftMs: entry.ttftMs,
+            promptTokens: entry.promptTokens,
+            completionTokens: entry.completionTokens
+          }
         });
       } else if (entry.status === 'error') {
         activityLogger.log({
-          category: 'proxy',
+          category: 'response',
           level: 'error',
           model: entry.model,
-          message: `✕ ${entry.statusCode ?? 'ERR'} ${entry.method} ${entry.path}: ${entry.error ?? 'Upstream error'}`
+          message: `✕ [Proxy] ${entry.statusCode ?? 'ERR'} ${entry.method} ${entry.path}: ${entry.error ?? 'Upstream error'}`,
+          payloadLabel: 'Error Details',
+          payload: {
+            statusCode: entry.statusCode,
+            error: entry.error,
+            responsePreview: entry.responsePreview || null
+          }
         });
       }
     }
@@ -278,24 +309,16 @@ export function registerIpcHandlers(): void {
 
   // Broadcast live chat stream deltas/events to all renderer windows
   chatStreamManager.subscribe((event: ChatStreamEvent) => {
-    if (event.type === 'done' && event.metrics) {
-      const m = event.metrics;
+    if (event.type === 'error') {
       activityLogger.log({
-        category: 'chat',
-        level: 'success',
-        model: m.modelId ?? null,
-        message: `Chat completed (${m.modelId ?? 'model'}): ${m.promptTokens ?? 0}→${m.completionTokens ?? 0} tok · ${m.tokensPerSec ?? 0} tok/s · TTFT ${m.ttftMs ?? 0}ms · ${m.totalDurationMs ?? 0}ms`
-      });
-    } else if (event.type === 'error') {
-      activityLogger.log({
-        category: 'chat',
+        category: 'response',
         level: 'error',
         model: event.metrics?.modelId ?? null,
-        message: `Chat error: ${event.error ?? 'Stream failed'}`
+        message: `✕ Chat error (${event.metrics?.modelId ?? 'model'}): ${event.error ?? 'Stream failed'}`
       });
     } else if (event.type === 'aborted') {
       activityLogger.log({
-        category: 'chat',
+        category: 'response',
         level: 'warn',
         model: event.metrics?.modelId ?? null,
         message: `Chat generation stopped by user (${event.metrics?.modelId ?? 'model'})`
@@ -379,19 +402,28 @@ export function registerIpcHandlers(): void {
     'ollama:loadModel',
     async (_event, modelName: string, hostUrl?: string) => {
       const started = performance.now();
+      const target = normalizeHostUrl(hostUrl);
       activityLogger.log({
-        category: 'model',
-        level: 'info',
+        category: 'request',
+        level: 'debug',
         model: modelName,
-        message: `Loading "${modelName}" into memory with default parameters...`
+        message: `POST ${target}/api/generate — loading "${modelName}" with model defaults`,
+        payloadLabel: 'Ollama Load Request',
+        payload: { model: modelName, prompt: '', stream: false }
       });
       try {
         await loadOllamaModelDefault(modelName, hostUrl, findHostHeaders(hostUrl));
+        const running = await listRunningOllamaModels(hostUrl, findHostHeaders(hostUrl)).catch(
+          () => []
+        );
+        const snap = running.find((r) => r.name === modelName || r.model === modelName);
         activityLogger.log({
           category: 'model',
           level: 'success',
           model: modelName,
-          message: `Loaded "${modelName}" into memory in ${Math.round(performance.now() - started)}ms`
+          message: `Loaded "${modelName}" in ${Math.round(performance.now() - started)}ms${snap?.context_length ? ` | active ctx=${snap.context_length.toLocaleString()}` : ''}`,
+          payloadLabel: snap ? '/api/ps Runtime Snapshot' : undefined,
+          payload: snap
         });
       } catch (err) {
         activityLogger.log({
@@ -408,37 +440,56 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'ollama:unloadModel',
     async (_event, modelName: string, hostUrl?: string) => {
+      const target = normalizeHostUrl(hostUrl);
       activityLogger.log({
-        category: 'model',
-        level: 'info',
+        category: 'request',
+        level: 'debug',
         model: modelName,
-        message: `Ejecting "${modelName}" from VRAM/RAM...`
+        message: `POST ${target}/api/generate — ejecting "${modelName}" (keep_alive=0)`,
+        payloadLabel: 'Ollama Unload Request',
+        payload: { model: modelName, prompt: '', keep_alive: 0, stream: false }
       });
       await unloadOllamaModel(modelName, hostUrl, findHostHeaders(hostUrl));
       activityLogger.log({
         category: 'model',
         level: 'success',
         model: modelName,
-        message: `Ejected "${modelName}" from memory`
+        message: `Ejected "${modelName}" from VRAM/RAM`
       });
     }
   );
 
   ipcMain.handle('ollama:loadTunedModel', async (_event, input: LoadTunedModelInput) => {
     const started = performance.now();
+    const target = normalizeHostUrl(input.hostUrl);
     activityLogger.log({
-      category: 'model',
-      level: 'info',
+      category: 'request',
+      level: 'debug',
       model: input.modelName,
-      message: `Reloading "${input.modelName}" (num_ctx=${input.tuning.numCtx}, keep_alive=${input.tuning.keepAlive}${input.tuning.numGpu !== null && input.tuning.numGpu !== undefined ? `, num_gpu=${input.tuning.numGpu}` : ''})...`
+      message: `POST ${target}/api/generate — reloading "${input.modelName}" (num_ctx=${input.tuning.numCtx}, keep_alive=${input.tuning.keepAlive})`,
+      payloadLabel: 'Ollama Tuning Request',
+      payload: {
+        model: input.modelName,
+        keep_alive: input.tuning.keepAlive,
+        options: input.tuning
+      }
     });
     try {
       await loadOllamaModelWithTuning(input, findHostHeaders(input.hostUrl));
+      const running = await listRunningOllamaModels(
+        input.hostUrl,
+        findHostHeaders(input.hostUrl)
+      ).catch(() => []);
+      const snap = running.find(
+        (r) => r.name === input.modelName || r.model === input.modelName
+      );
       activityLogger.log({
         category: 'model',
         level: 'success',
         model: input.modelName,
-        message: `Reloaded "${input.modelName}" at ${input.tuning.numCtx.toLocaleString()} ctx in ${Math.round(performance.now() - started)}ms`
+        message: `Reloaded "${input.modelName}" in ${Math.round(performance.now() - started)}ms | active ctx=${(snap?.context_length ?? input.tuning.numCtx).toLocaleString()}`,
+        payloadLabel: snap ? '/api/ps Runtime Snapshot' : undefined,
+        payload: snap
       });
     } catch (err) {
       activityLogger.log({
@@ -452,11 +503,18 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('ollama:createTunedModel', async (_event, input: CreateTunedModelInput) => {
+    const target = normalizeHostUrl(input.hostUrl);
     activityLogger.log({
-      category: 'model',
-      level: 'info',
+      category: 'request',
+      level: 'debug',
       model: input.newModelName,
-      message: `Creating zero-copy tuned variant "${input.newModelName}" from "${input.baseModel}" (num_ctx=${input.tuning.numCtx})...`
+      message: `POST ${target}/api/create — creating zero-copy variant "${input.newModelName}" from "${input.baseModel}"`,
+      payloadLabel: 'Ollama /api/create Payload',
+      payload: {
+        model: input.newModelName,
+        from: input.baseModel,
+        parameters: input.tuning
+      }
     });
     try {
       const res = await createTunedOllamaModel(input, findHostHeaders(input.hostUrl));
@@ -588,15 +646,9 @@ export function registerIpcHandlers(): void {
       chatStore.exportSession(sessionId, format)
   );
 
-  ipcMain.handle('chat:sendMessage', (_event, input: SendChatMessageInput) => {
-    activityLogger.log({
-      category: 'chat',
-      level: 'info',
-      model: input.modelId,
-      message: `Sending chat prompt to "${input.modelId}" (${input.providerId})`
-    });
-    return chatStreamManager.sendMessage(input);
-  });
+  ipcMain.handle('chat:sendMessage', (_event, input: SendChatMessageInput) =>
+    chatStreamManager.sendMessage(input)
+  );
 
   ipcMain.handle('chat:stopStream', (_event, streamId: string) => {
     chatStreamManager.stopStream(streamId);
@@ -702,9 +754,19 @@ export function registerIpcHandlers(): void {
 
     activityLogger.log({
       category: 'harness',
-      level: 'info',
+      level: 'debug',
       model: input.modelId || null,
-      message: `Launching ${harness.name} in ${ctx.projectDir}${input.modelId ? ` with "${input.modelId}"` : ''}${ctx.modelTuning?.numCtx ? ` (${ctx.modelTuning.numCtx.toLocaleString()} ctx)` : ''}`
+      message: `Launching ${harness.name} ($ ${spec.command} ${spec.args.join(' ')}) in ${ctx.projectDir}${ctx.modelTuning?.numCtx ? ` | ctx=${ctx.modelTuning.numCtx.toLocaleString()}` : ''}`,
+      payloadLabel: 'Harness Launch Spec',
+      payload: {
+        command: spec.command,
+        args: spec.args,
+        cwd: spec.cwd,
+        provider: ctx.providerName,
+        modelId: input.modelId || null,
+        resolvedNumCtx: ctx.modelTuning?.numCtx ?? null,
+        env: maskLaunchEnv(spec.env)
+      }
     });
 
     return ptyManager.launch({
