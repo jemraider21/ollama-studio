@@ -237,11 +237,14 @@ export function LeftSidebarContent({
 
   if (activeTab === 'settings') {
     const items = [
+      { id: 'general' as const, label: 'General' },
       { id: 'appearance' as const, label: 'Appearance & Themes' },
-      { id: 'runtime' as const, label: 'Ollama Runtime & Engine' },
-      { id: 'general' as const, label: 'General & Startup' },
+      { id: 'chat' as const, label: 'Chat' },
+      { id: 'model-defaults' as const, label: 'Model Defaults' },
+      { id: 'runtime' as const, label: 'Ollama Runtime' },
       { id: 'providers' as const, label: 'Providers & API Keys' },
       { id: 'hosts' as const, label: 'Ollama Hosts' },
+      { id: 'developer' as const, label: 'Developer' },
       { id: 'environment' as const, label: 'Hardware & Environment' }
     ];
     return (

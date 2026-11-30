@@ -30,6 +30,11 @@ describe('SettingsStore', () => {
       const reloaded = new SettingsStore(dir).getSettings();
       expect(reloaded.appearance.fontSizePx).toBe(14);
       expect(reloaded.ollama.gpuBackendOverride).toBe('rocm');
+
+      const darkCount = BUILTIN_THEME_PRESETS.filter((t) => t.mode === 'dark').length;
+      const lightCount = BUILTIN_THEME_PRESETS.filter((t) => t.mode === 'light').length;
+      expect(darkCount).toBe(lightCount);
+      expect(darkCount).toBe(8);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

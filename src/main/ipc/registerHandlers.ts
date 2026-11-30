@@ -852,7 +852,12 @@ export function registerIpcHandlers(): void {
     return daemonManager.startManaged({
       binaryPath: resolved.binaryPath,
       libDir: resolved.libDir,
-      engineSettings: appSettings.ollama
+      engineSettings: {
+        ...appSettings.ollama,
+        enableDebugLogs:
+          appSettings.ollama.enableDebugLogs ||
+          appSettings.developer.enableOllamaDebugLogs
+      }
     });
   });
 

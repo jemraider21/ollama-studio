@@ -77,6 +77,10 @@ pre,
   border-color: var(--border-subtle);
 }
 
+.rounded {
+  border-radius: var(--radius-base, 4px);
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

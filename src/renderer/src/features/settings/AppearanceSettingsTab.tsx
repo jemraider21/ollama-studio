@@ -16,6 +16,7 @@ import {
   BUILTIN_THEME_PRESETS,
   MONO_FONT_PRESETS,
   UI_FONT_PRESETS,
+  type CornerStyle,
   type NavBarPosition,
   type ThemeColors,
   type ThemePreset,
@@ -49,12 +50,24 @@ const NAV_POSITIONS: Array<{ id: NavBarPosition; label: string; desc: string }> 
   { id: 'bottom', label: 'Bottom Dock', desc: 'Horizontal dock along the bottom' }
 ];
 
+const CORNER_PRESETS: Array<{
+  id: Exclude<CornerStyle, 'custom'>;
+  label: string;
+  radiusPx: number;
+  desc: string;
+}> = [
+  { id: 'square', label: 'Square', radiusPx: 0, desc: '0px crisp edges' },
+  { id: 'subtle', label: 'Slightly Rounded', radiusPx: 4, desc: '4px subtle corners' },
+  { id: 'rounded', label: 'Rounded', radiusPx: 10, desc: '10px modern cards' }
+];
+
 export function AppearanceSettingsTab() {
   const appSettings = useAppStore((s) => s.appSettings);
   const setAppSettings = useAppStore((s) => s.setAppSettings);
   const appearance = appSettings.appearance;
   const activePreset = resolveThemePreset(appearance);
 
+  const [themeFilter, setThemeFilter] = useState<'all' | 'dark' | 'light' | 'custom'>('all');
   const [editingTheme, setEditingTheme] = useState<ThemePreset | null>(null);
   const [importJsonOpen, setImportJsonOpen] = useState(false);
   const [importDraft, setImportDraft] = useState('');
@@ -157,6 +170,23 @@ export function AppearanceSettingsTab() {
   };
 
   const allThemes = [...BUILTIN_THEME_PRESETS, ...appearance.customThemes];
+  const darkCount = allThemes.filter((t) => t.mode === 'dark').length;
+  const lightCount = allThemes.filter((t) => t.mode === 'light').length;
+  const visibleThemes = allThemes.filter((t) => {
+    if (themeFilter === 'dark') return t.mode === 'dark';
+    if (themeFilter === 'light') return t.mode === 'light';
+    if (themeFilter === 'custom') return !t.builtIn;
+    return true;
+  });
+
+  const effectiveRadiusPx =
+    appearance.cornerStyle === 'square'
+      ? 0
+      : appearance.cornerStyle === 'subtle'
+        ? 4
+        : appearance.cornerStyle === 'rounded'
+          ? 10
+          : appearance.cornerRadiusPx;
 
   return (
     <div className="space-y-5">
@@ -238,9 +268,41 @@ export function AppearanceSettingsTab() {
           </div>
         )}
 
+        {/* Theme Mode Filter Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: `All (${allThemes.length})` },
+              { id: 'dark', label: `Dark (${darkCount})` },
+              { id: 'light', label: `Light (${lightCount})` },
+              { id: 'custom', label: `Custom (${appearance.customThemes.length})` }
+            ] as const
+          ).map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setThemeFilter(pill.id)}
+              className={cn(
+                'rounded-md border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
+                themeFilter === pill.id
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
         {/* Theme Preset Swatch Grid */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {allThemes.map((preset) => {
+          {visibleThemes.length === 0 ? (
+            <div className="col-span-full rounded-lg border border-dashed border-[var(--border-strong)] p-6 text-center text-xs text-[var(--text-muted)]">
+              No custom themes saved yet. Click <strong>New Custom Theme</strong> or clone
+              any built-in preset above.
+            </div>
+          ) : (
+            visibleThemes.map((preset) => {
             const isActive = appearance.activeThemeId === preset.id;
             return (
               <div
@@ -362,7 +424,8 @@ export function AppearanceSettingsTab() {
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         {/* Inline Live Custom Theme Editor */}
@@ -624,6 +687,122 @@ export function AppearanceSettingsTab() {
               </button>
             );
           })}
+        </div>
+
+        {/* Corner Rounding Presets & Fine-Grained Radius Slider */}
+        <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                Corner Radius &amp; Shape
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Choose sharp square edges, slightly rounded corners, rounded panels, or dial
+                in an exact pixel radius.
+              </div>
+            </div>
+            <span className="rounded bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+              {effectiveRadiusPx}px
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {CORNER_PRESETS.map((preset) => {
+              const active = appearance.cornerStyle === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() =>
+                    void updateAppearance({
+                      cornerStyle: preset.id,
+                      cornerRadiusPx: preset.radiusPx
+                    })
+                  }
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors',
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                  )}
+                >
+                  <div
+                    className="h-6 w-6 shrink-0 border-2 border-[var(--accent)] bg-[var(--bg-panel)]"
+                    style={{ borderRadius: `${preset.radiusPx}px` }}
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {preset.label}
+                    </div>
+                    <div className="truncate text-[10px] text-[var(--text-muted)]">
+                      {preset.desc}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() =>
+                void updateAppearance({
+                  cornerStyle: 'custom',
+                  cornerRadiusPx: effectiveRadiusPx
+                })
+              }
+              className={cn(
+                'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors',
+                appearance.cornerStyle === 'custom'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+              )}
+            >
+              <div
+                className="h-6 w-6 shrink-0 border-2 border-[var(--accent)] bg-[var(--bg-panel)]"
+                style={{ borderRadius: `${effectiveRadiusPx}px` }}
+              />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                  Custom
+                </div>
+                <div className="truncate text-[10px] text-[var(--text-muted)]">
+                  {effectiveRadiusPx}px slider
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+              <span>Fine-Tune Corner Radius</span>
+              <span className="font-mono text-[var(--text-primary)]">
+                0px (Square) ← {effectiveRadiusPx}px → 20px (Pillowy)
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={20}
+              step={1}
+              value={effectiveRadiusPx}
+              onChange={(e) => {
+                const px = Number(e.target.value);
+                const nextStyle: CornerStyle =
+                  px === 0
+                    ? 'square'
+                    : px === 4
+                      ? 'subtle'
+                      : px === 10
+                        ? 'rounded'
+                        : 'custom';
+                void updateAppearance({
+                  cornerStyle: nextStyle,
+                  cornerRadiusPx: px
+                });
+              }}
+              className="w-full accent-[var(--accent)]"
+            />
+          </label>
         </div>
 
         <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-2">

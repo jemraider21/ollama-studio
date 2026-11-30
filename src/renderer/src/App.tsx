@@ -78,10 +78,13 @@ function StudioRoot() {
       if (loaded.general.defaultLandingTab) {
         setActiveTab(loaded.general.defaultLandingTab);
       }
-      if (loaded.general.autoStartProxy) {
+      if (loaded.developer.autoStartProxyOnLaunch || loaded.general.autoStartProxy) {
         void window.ollamaStudio.startProxy(activeHostUrl).then(setProxyStatus);
       }
-      if (loaded.general.autoTailSystemOllama) {
+      if (
+        loaded.developer.autoTailSystemOllamaOnLaunch ||
+        loaded.general.autoTailSystemOllama
+      ) {
         void window.ollamaStudio.setSystemOllamaTail(true).then(setActivityState);
       }
     });
@@ -421,9 +424,20 @@ function StudioRoot() {
   };
 
   const handleNewChat = async () => {
+    const md = appSettings.modelDefaults;
     const created = await window.ollamaStudio.createChatSession({
       providerId: selectedModel?.providerId ?? null,
-      modelId: selectedModel?.id ?? null
+      modelId: selectedModel?.id ?? null,
+      systemPrompt: appSettings.chat.defaultSystemPrompt || undefined,
+      params: {
+        numCtx: md.numCtx,
+        temperature: md.temperature,
+        topP: md.topP,
+        topK: md.topK,
+        repeatPenalty: md.repeatPenalty,
+        maxTokens: md.maxTokens,
+        keepAlive: md.keepAlive
+      }
     });
     setActiveChatSessionId(created.id);
     void qc.invalidateQueries({ queryKey: ['chat-sessions'] });
@@ -470,9 +484,20 @@ function StudioRoot() {
 
     let targetSessionId = activeChatSessionId;
     if (!targetSessionId) {
+      const md = appSettings.modelDefaults;
       const created = await window.ollamaStudio.createChatSession({
         providerId: selectedModel.providerId,
-        modelId: selectedModel.id
+        modelId: selectedModel.id,
+        systemPrompt: appSettings.chat.defaultSystemPrompt || undefined,
+        params: {
+          numCtx: md.numCtx,
+          temperature: md.temperature,
+          topP: md.topP,
+          topK: md.topK,
+          repeatPenalty: md.repeatPenalty,
+          maxTokens: md.maxTokens,
+          keepAlive: md.keepAlive
+        }
       });
       targetSessionId = created.id;
       setActiveChatSessionId(created.id);

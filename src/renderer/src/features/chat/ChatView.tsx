@@ -97,12 +97,14 @@ function readFileAsAttachment(file: File): Promise<ChatAttachment> {
 
 function ThinkingBlock({
   thinking,
-  isStreaming
+  isStreaming,
+  defaultExpanded
 }: {
   thinking: string;
   isStreaming: boolean;
+  defaultExpanded: boolean;
 }) {
-  const [expanded, setExpanded] = useState(isStreaming);
+  const [expanded, setExpanded] = useState(isStreaming || defaultExpanded);
 
   useEffect(() => {
     if (isStreaming) setExpanded(true);
@@ -153,6 +155,7 @@ export function ChatView({
   const selectedModel = useAppStore((s) => s.selectedModel);
   const activeChatStream = useAppStore((s) => s.activeChatStream);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const chatSettings = useAppStore((s) => s.appSettings.chat);
 
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -592,6 +595,7 @@ export function ChatView({
                         <ThinkingBlock
                           thinking={displayThinking}
                           isStreaming={isLiveStreamingMsg && !displayContent}
+                          defaultExpanded={chatSettings.expandThinkingByDefault}
                         />
                       )}
 
@@ -609,7 +613,10 @@ export function ChatView({
                   )}
 
                   {/* Assistant Telemetry Footer */}
-                  {!isUser && msg.metrics && !isLiveStreamingMsg && (
+                  {!isUser &&
+                    msg.metrics &&
+                    !isLiveStreamingMsg &&
+                    chatSettings.showMessageMetrics && (
                     <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-2 font-mono text-[10px] text-[var(--text-muted)]">
                       {msg.metrics.tokensPerSec !== undefined && (
                         <span className="text-[var(--text-secondary)]">
@@ -716,14 +723,21 @@ export function ChatView({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (chatSettings.enterToSend) {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSubmit();
+                  }
+                } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
                   void handleSubmit();
                 }
               }}
               placeholder={
                 selectedModel
-                  ? `Message ${selectedModel.displayName}... (Enter to send, Shift+Enter for newline, or drop files)`
+                  ? chatSettings.enterToSend
+                    ? `Message ${selectedModel.displayName}... (Enter to send, Shift+Enter for newline, or drop files)`
+                    : `Message ${selectedModel.displayName}... (Ctrl+Enter to send, Enter for newline, or drop files)`
                   : 'Select a model in the top bar first...'
               }
               disabled={!selectedModel}

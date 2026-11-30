@@ -89,46 +89,6 @@ export function GeneralSettingsTab() {
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
             <div>
               <div className="font-medium text-[var(--text-primary)]">
-                Auto-Start Inspecting HTTP Proxy on Launch
-              </div>
-              <div className="text-[10px] text-[var(--text-muted)]">
-                Automatically begins listening on your configured proxy port when Ollama
-                Studio opens
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={general.autoStartProxy}
-              onChange={(e) =>
-                void updateGeneral({ autoStartProxy: e.target.checked })
-              }
-              className="accent-[var(--accent)]"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
-            <div>
-              <div className="font-medium text-[var(--text-primary)]">
-                Auto-Tail Host <code className="font-mono">ollama.service</code> Logs on
-                Launch
-              </div>
-              <div className="text-[10px] text-[var(--text-muted)]">
-                Streams raw host systemd Ollama runner output straight into Developer Logs
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={general.autoTailSystemOllama}
-              onChange={(e) =>
-                void updateGeneral({ autoTailSystemOllama: e.target.checked })
-              }
-              className="accent-[var(--accent)]"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
-            <div>
-              <div className="font-medium text-[var(--text-primary)]">
                 Confirm Before Deleting Installed Models
               </div>
               <div className="text-[10px] text-[var(--text-muted)]">

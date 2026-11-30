@@ -2,6 +2,7 @@ import type { NavigationTab, ThemeMode } from './ipc';
 
 export type NavBarPosition = 'left' | 'right' | 'top' | 'bottom';
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
+export type CornerStyle = 'square' | 'subtle' | 'rounded' | 'custom';
 export type OllamaGpuBackendOverride = 'auto' | 'cuda' | 'rocm' | 'vulkan' | 'cpu';
 
 export interface ThemeColors {
@@ -38,6 +39,8 @@ export interface AppearanceSettings {
   terminalFontSizePx: number;
   navPosition: NavBarPosition;
   uiDensity: UiDensity;
+  cornerStyle: CornerStyle;
+  cornerRadiusPx: number;
   showStatusBar: boolean;
 }
 
@@ -47,6 +50,31 @@ export interface GeneralSettings {
   autoTailSystemOllama: boolean;
   confirmBeforeModelDelete: boolean;
   pollIntervalSec: number;
+}
+
+export interface ChatBehaviorSettings {
+  defaultSystemPrompt: string;
+  enterToSend: boolean;
+  expandThinkingByDefault: boolean;
+  showMessageMetrics: boolean;
+}
+
+export interface ModelDefaultsSettings {
+  numCtx: number;
+  temperature: number;
+  topP: number;
+  topK: number;
+  repeatPenalty: number;
+  maxTokens: number | null;
+  keepAlive: string;
+}
+
+export interface DeveloperSettings {
+  showDebugLogsByDefault: boolean;
+  expandJsonPayloadsByDefault: boolean;
+  autoStartProxyOnLaunch: boolean;
+  autoTailSystemOllamaOnLaunch: boolean;
+  enableOllamaDebugLogs: boolean;
 }
 
 export interface OllamaEngineSettings {
@@ -61,6 +89,9 @@ export interface OllamaEngineSettings {
 export interface AppSettings {
   appearance: AppearanceSettings;
   general: GeneralSettings;
+  chat: ChatBehaviorSettings;
+  modelDefaults: ModelDefaultsSettings;
+  developer: DeveloperSettings;
   ollama: OllamaEngineSettings;
 }
 
@@ -324,6 +355,138 @@ export const BUILTIN_THEME_PRESETS: ThemePreset[] = [
       warning: '#df8e1d',
       danger: '#d20f39'
     }
+  },
+  {
+    id: 'tokyo-day',
+    name: 'Tokyo Day',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#e1e2e7',
+      bgRail: '#d5d6db',
+      bgPanel: '#eceef3',
+      bgElevated: '#dfe1e8',
+      bgHover: '#cfd2de',
+      borderSubtle: '#c4c8da',
+      borderStrong: '#a8aecb',
+      textPrimary: '#3760bf',
+      textSecondary: '#4b587c',
+      textMuted: '#6e7b9e',
+      accent: '#2e7de9',
+      success: '#587539',
+      warning: '#8c6c3e',
+      danger: '#f52a65'
+    }
+  },
+  {
+    id: 'nord-snow',
+    name: 'Nord Snow Storm',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#e5e9f0',
+      bgRail: '#d8dee9',
+      bgPanel: '#eceff4',
+      bgElevated: '#e2e7f0',
+      bgHover: '#d3dbe8',
+      borderSubtle: '#cfd7e6',
+      borderStrong: '#b4c0d4',
+      textPrimary: '#2e3440',
+      textSecondary: '#434c5e',
+      textMuted: '#6c7a96',
+      accent: '#5e81ac',
+      success: '#5f8756',
+      warning: '#c08b30',
+      danger: '#bf616a'
+    }
+  },
+  {
+    id: 'gruvbox-light',
+    name: 'Gruvbox Light',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#f2e5bc',
+      bgRail: '#ebdbb2',
+      bgPanel: '#fbf1c7',
+      bgElevated: '#f2e5bc',
+      bgHover: '#e5d5a7',
+      borderSubtle: '#d5c4a1',
+      borderStrong: '#bdae93',
+      textPrimary: '#3c3836',
+      textSecondary: '#504945',
+      textMuted: '#7c6f64',
+      accent: '#d65d0e',
+      success: '#79740e',
+      warning: '#b57614',
+      danger: '#cc241d'
+    }
+  },
+  {
+    id: 'solarized-light',
+    name: 'Solarized Light',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#eee8d5',
+      bgRail: '#e4ddc8',
+      bgPanel: '#fdf6e3',
+      bgElevated: '#f3ecd8',
+      bgHover: '#e6dec6',
+      borderSubtle: '#d9d0b8',
+      borderStrong: '#c2b89e',
+      textPrimary: '#073642',
+      textSecondary: '#586e75',
+      textMuted: '#839496',
+      accent: '#268bd2',
+      success: '#859900',
+      warning: '#b58900',
+      danger: '#dc322f'
+    }
+  },
+  {
+    id: 'alucard-light',
+    name: 'Alucard Violet',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#f4f2f9',
+      bgRail: '#eae6f3',
+      bgPanel: '#fcfbfe',
+      bgElevated: '#f1edf8',
+      bgHover: '#e6dff2',
+      borderSubtle: '#dcd4eb',
+      borderStrong: '#c2b5db',
+      textPrimary: '#242130',
+      textSecondary: '#4d4663',
+      textMuted: '#7a7196',
+      accent: '#7c3aed',
+      success: '#16a34a',
+      warning: '#d97706',
+      danger: '#dc2626'
+    }
+  },
+  {
+    id: 'mint-studio',
+    name: 'Mint Studio',
+    mode: 'light',
+    builtIn: true,
+    colors: {
+      bgCanvas: '#edf5f1',
+      bgRail: '#e1eee7',
+      bgPanel: '#f7fbf9',
+      bgElevated: '#eaf4ef',
+      bgHover: '#dceddf',
+      borderSubtle: '#cde2d6',
+      borderStrong: '#a7cbb8',
+      textPrimary: '#122920',
+      textSecondary: '#2d5243',
+      textMuted: '#5a8070',
+      accent: '#059669',
+      success: '#10b981',
+      warning: '#d97706',
+      danger: '#dc2626'
+    }
   }
 ];
 
@@ -387,6 +550,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     terminalFontSizePx: 13,
     navPosition: 'left',
     uiDensity: 'comfortable',
+    cornerStyle: 'rounded',
+    cornerRadiusPx: 10,
     showStatusBar: true
   },
   general: {
@@ -395,6 +560,28 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     autoTailSystemOllama: false,
     confirmBeforeModelDelete: true,
     pollIntervalSec: 10
+  },
+  chat: {
+    defaultSystemPrompt: '',
+    enterToSend: true,
+    expandThinkingByDefault: false,
+    showMessageMetrics: true
+  },
+  modelDefaults: {
+    numCtx: 8192,
+    temperature: 0.7,
+    topP: 0.9,
+    topK: 40,
+    repeatPenalty: 1.1,
+    maxTokens: null,
+    keepAlive: '5m'
+  },
+  developer: {
+    showDebugLogsByDefault: true,
+    expandJsonPayloadsByDefault: false,
+    autoStartProxyOnLaunch: false,
+    autoTailSystemOllamaOnLaunch: false,
+    enableOllamaDebugLogs: false
   },
   ollama: {
     activeRuntimeId: 'system',

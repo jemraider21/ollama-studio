@@ -11,6 +11,9 @@ import { resolveXdgPaths } from '../env/runtime';
 export interface AppSettingsPatch {
   appearance?: Partial<AppSettings['appearance']>;
   general?: Partial<AppSettings['general']>;
+  chat?: Partial<AppSettings['chat']>;
+  modelDefaults?: Partial<AppSettings['modelDefaults']>;
+  developer?: Partial<AppSettings['developer']>;
   ollama?: Partial<AppSettings['ollama']>;
 }
 
@@ -21,6 +24,9 @@ function cloneDefaultSettings(): AppSettings {
       customThemes: []
     },
     general: { ...DEFAULT_APP_SETTINGS.general },
+    chat: { ...DEFAULT_APP_SETTINGS.chat },
+    modelDefaults: { ...DEFAULT_APP_SETTINGS.modelDefaults },
+    developer: { ...DEFAULT_APP_SETTINGS.developer },
     ollama: {
       ...DEFAULT_APP_SETTINGS.ollama,
       customEnvVars: {}
@@ -62,6 +68,18 @@ export class SettingsStore {
           ...defaults.general,
           ...(parsed.general ?? {})
         },
+        chat: {
+          ...defaults.chat,
+          ...(parsed.chat ?? {})
+        },
+        modelDefaults: {
+          ...defaults.modelDefaults,
+          ...(parsed.modelDefaults ?? {})
+        },
+        developer: {
+          ...defaults.developer,
+          ...(parsed.developer ?? {})
+        },
         ollama: {
           ...defaults.ollama,
           ...(parsed.ollama ?? {}),
@@ -86,6 +104,18 @@ export class SettingsStore {
       general: {
         ...current.general,
         ...(patch.general ?? {})
+      },
+      chat: {
+        ...current.chat,
+        ...(patch.chat ?? {})
+      },
+      modelDefaults: {
+        ...current.modelDefaults,
+        ...(patch.modelDefaults ?? {})
+      },
+      developer: {
+        ...current.developer,
+        ...(patch.developer ?? {})
       },
       ollama: {
         ...current.ollama,

@@ -56,6 +56,24 @@ export function applyAppearanceToDocument(appearance: AppearanceSettings): Theme
     `${Math.max(11, Math.min(16, Math.round(appearance.fontSizePx || 13)))}px`
   );
 
+  // Corner Radius tokens (drives Tailwind v4 rounded-* utilities live across the app)
+  const r =
+    appearance.cornerStyle === 'square'
+      ? 0
+      : appearance.cornerStyle === 'subtle'
+        ? 4
+        : appearance.cornerStyle === 'rounded'
+          ? 10
+          : Math.max(0, Math.min(20, Math.round(appearance.cornerRadiusPx ?? 10)));
+
+  root.style.setProperty('--radius-base', `${Math.max(0, Math.round(r * 0.45))}px`);
+  root.style.setProperty('--radius-xs', `${Math.max(0, Math.round(r * 0.25))}px`);
+  root.style.setProperty('--radius-sm', `${Math.max(0, Math.round(r * 0.45))}px`);
+  root.style.setProperty('--radius-md', `${Math.max(0, Math.round(r * 0.7))}px`);
+  root.style.setProperty('--radius-lg', `${r}px`);
+  root.style.setProperty('--radius-xl', `${Math.round(r * 1.25)}px`);
+  root.style.setProperty('--radius-2xl', `${Math.round(r * 1.6)}px`);
+
   return preset;
 }
 

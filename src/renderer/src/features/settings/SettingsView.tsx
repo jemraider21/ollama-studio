@@ -22,7 +22,10 @@ import { cn } from '@renderer/lib/cn';
 import { formatBytes } from '@renderer/lib/format';
 import { useAppStore } from '@renderer/store/useAppStore';
 import { AppearanceSettingsTab } from './AppearanceSettingsTab';
+import { ChatSettingsTab } from './ChatSettingsTab';
+import { DeveloperSettingsTab } from './DeveloperSettingsTab';
 import { GeneralSettingsTab } from './GeneralSettingsTab';
+import { ModelDefaultsTab } from './ModelDefaultsTab';
 import { OllamaRuntimeTab } from './OllamaRuntimeTab';
 
 interface SettingsViewProps {
@@ -159,11 +162,14 @@ export function SettingsView({
       <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1">
         {(
           [
-            { id: 'appearance', label: 'Appearance' },
-            { id: 'runtime', label: 'Ollama Runtime' },
             { id: 'general', label: 'General' },
+            { id: 'appearance', label: 'Appearance' },
+            { id: 'chat', label: 'Chat' },
+            { id: 'model-defaults', label: 'Model Defaults' },
+            { id: 'runtime', label: 'Ollama Runtime' },
             { id: 'providers', label: 'Providers & API Keys' },
             { id: 'hosts', label: 'Ollama Hosts' },
+            { id: 'developer', label: 'Developer' },
             { id: 'environment', label: 'Hardware & Environment' }
           ] as const
         ).map((tab) => (
@@ -183,14 +189,23 @@ export function SettingsView({
         ))}
       </div>
 
-      {/* Sub-tab 0: Appearance Studio */}
+      {/* Sub-tab 1: General Application Settings */}
+      {settingsSubTab === 'general' && <GeneralSettingsTab />}
+
+      {/* Sub-tab 2: Appearance Studio */}
       {settingsSubTab === 'appearance' && <AppearanceSettingsTab />}
 
-      {/* Sub-tab 0b: Ollama Runtime Manager & Engine Config */}
+      {/* Sub-tab 3: Chat Playground Settings */}
+      {settingsSubTab === 'chat' && <ChatSettingsTab />}
+
+      {/* Sub-tab 4: Model Inference Defaults */}
+      {settingsSubTab === 'model-defaults' && <ModelDefaultsTab />}
+
+      {/* Sub-tab 5: Ollama Runtime Manager & Engine Config */}
       {settingsSubTab === 'runtime' && <OllamaRuntimeTab />}
 
-      {/* Sub-tab 0c: General Application Settings */}
-      {settingsSubTab === 'general' && <GeneralSettingsTab />}
+      {/* Sub-tab 8: Developer Logs & Proxy Defaults */}
+      {settingsSubTab === 'developer' && <DeveloperSettingsTab />}
 
       {/* Sub-tab 1: Providers & API Keys */}
       {settingsSubTab === 'providers' && (

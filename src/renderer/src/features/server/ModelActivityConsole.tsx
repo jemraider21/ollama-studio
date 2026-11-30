@@ -96,10 +96,13 @@ export function ModelActivityConsole({
 }: ModelActivityConsoleProps) {
   const activityState = useAppStore((s) => s.activityState);
   const setActivityState = useAppStore((s) => s.setActivityState);
+  const devSettings = useAppStore((s) => s.appSettings.developer);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ActivityCategory>('all');
-  const [showDebug, setShowDebug] = useState(true);
+  const [showDebug, setShowDebug] = useState(devSettings.showDebugLogsByDefault);
   const [errorsOnly, setErrorsOnly] = useState(false);
-  const [expandAllPayloads, setExpandAllPayloads] = useState(false);
+  const [expandAllPayloads, setExpandAllPayloads] = useState(
+    devSettings.expandJsonPayloadsByDefault
+  );
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);

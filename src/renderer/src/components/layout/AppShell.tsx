@@ -5,13 +5,11 @@ import {
   Download,
   HardDrive,
   MessageSquare,
-  Moon,
   PanelLeft,
   PanelRight,
   Radio,
   RefreshCw,
-  Settings,
-  Sun
+  Settings
 } from 'lucide-react';
 import type { AppRuntimeInfo, NavigationTab, OllamaPingResult } from '@shared/types/ipc';
 import type { HardwareInfo, PullJob, RunningOllamaModel } from '@shared/types/ollama';
@@ -75,14 +73,12 @@ export function AppShell({
 }: AppShellProps) {
   const {
     activeTab,
-    theme,
     leftSidebarOpen,
     rightSidebarOpen,
     activeHostUrl,
     setActiveTab,
     setLibrarySubTab,
     setServerSubTab,
-    toggleTheme,
     toggleLeftSidebar,
     toggleRightSidebar
   } = useAppStore();
@@ -192,21 +188,6 @@ export function AppShell({
           isHorizontalNav ? 'flex-row' : 'flex-col'
         )}
       >
-        <button
-          type="button"
-          onClick={toggleTheme}
-          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-          className={cn(
-            'flex items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-            isHorizontalNav ? 'h-8 w-8' : 'h-9 w-9'
-          )}
-        >
-          {theme === 'dark' ? (
-            <Sun className="h-4 w-4" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
-        </button>
         <button
           type="button"
           onClick={() => setActiveTab('settings')}

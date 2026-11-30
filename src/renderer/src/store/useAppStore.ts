@@ -16,11 +16,14 @@ import { applyAppearanceToDocument } from '@renderer/lib/themeEngine';
 
 export type LibrarySubTab = 'installed' | 'pulls';
 export type SettingsSubTab =
-  | 'appearance'
-  | 'runtime'
   | 'general'
+  | 'appearance'
+  | 'chat'
+  | 'model-defaults'
+  | 'runtime'
   | 'providers'
   | 'hosts'
+  | 'developer'
   | 'environment';
 export type ServerSubTab = 'loaded' | 'activity' | 'traffic' | 'daemon';
 
@@ -103,7 +106,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectedLibraryModelName: null,
   librarySubTab: 'installed',
   discoverProviderId: 'ollama-library',
-  settingsSubTab: 'appearance',
+  settingsSubTab: 'general',
   pullJobs: [],
   activeChatSessionId: null,
   activeChatStream: null,

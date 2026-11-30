@@ -214,6 +214,9 @@ export interface OllamaStudioApi {
   saveAppSettings: (patch: {
     appearance?: Partial<AppSettings['appearance']>;
     general?: Partial<AppSettings['general']>;
+    chat?: Partial<AppSettings['chat']>;
+    modelDefaults?: Partial<AppSettings['modelDefaults']>;
+    developer?: Partial<AppSettings['developer']>;
     ollama?: Partial<AppSettings['ollama']>;
   }) => Promise<AppSettings>;
   resetAppSettings: () => Promise<AppSettings>;
