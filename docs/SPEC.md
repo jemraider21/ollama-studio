@@ -305,20 +305,27 @@ ollama-studio/
   - **My Models Groupings (LM Studio–Style)**: Categorize downloaded models by role/architecture — **LLM**, **Vision / Multimodal (VLM)**, **Reasoning / Thinking**, **Text Embedding**, **Reranker / Decision**, and **Drafter / Speculative** — with view toggles to group by Model Type, Model Family (`qwen`, `gemma`, `llama`, `deepseek`, etc.), or Flat List.
   - **Capability Badges & Multi-Facet Filters**: Automatically inspect `/api/show` capabilities and metadata to display inline tags (`Vision`, `Tools`, `Thinking`, `Reasoning`, `Embedding`, `Code`, `Completion`, `Tuned Variant`) on every model in **My Models**, paired with multi-select filter pills (capability tags, Loaded Only, Fits in VRAM, Tuned Variants).
   - **Full `ollama launch` Harness Coverage**: Expand the built-in harness registry beyond OpenCode, Hermes Agent, Aider, and Claude Code to support all harnesses offered by `ollama launch` — including **Codex CLI (`codex`)**, **OpenClaw (`openclaw`)**, **DeepSeek Harness (`dsh`)**, **Factory Droid (`droid`)**, **Pi / Oh My Pi (`pi` / `omp`)**, **Cline CLI (`cline`)**, and **Goose (`goose`)** — each with dedicated ephemeral launch environment variables, CLI argument templates, binary health detection, and install hints (plus an optional direct `ollama launch <tool> --model <tag>` passthrough mode).
-- **Phase 8 — Linux Desktop UX & Live Hardware Telemetry**
+- **Phase 8 — Linux Desktop UX, Live Hardware Telemetry & Automation**
   - **Command Palette (`Ctrl+K`)**: Instant keyboard launcher to load/unload models, switch tabs/projects/chats, toggle proxy/daemon, or switch themes.
   - **System Tray & Minimize-to-Tray**: Background tray icon with quick actions (loaded models list, Unload All, Start/Stop Daemon, Open Studio, Quit).
+  - **Global Quick-Chat Overlay**: Spotlight/Raycast-style floating mini-chat window summoned from anywhere on the Linux desktop via a configurable global shortcut using your active/loaded model.
   - **Live GPU Telemetry & VRAM Graphs**: Real-time sparklines for GPU utilization, VRAM consumption, temperature, and power draw (`nvidia-smi` / `rocm-smi` / `/sys/class/drm`) in Server & Proxy and the status bar.
+  - **Smart GPU Idle & Game-Mode Auto-Unload**: Automatically unload models after desktop idle or when launching fullscreen games / Linux `gamemode` so VRAM is freed immediately without manual intervention.
   - **Settings Profile Export / Import**: Backup and restore appearance themes, model defaults, MCP/skill definitions, custom harnesses, hosts, and daemon configuration as a portable JSON profile (excluding encrypted secrets).
-- **Phase 9 — Ollama-Native Power Tools & Modelfile Studio**
+- **Phase 9 — Ollama-Native Power Tools, Modelfile Studio & Remote Fleet**
   - **Visual Modelfile Editor & Builder**: Inspect and edit any installed model's Modelfile (`SYSTEM`, `TEMPLATE`, `PARAMETER`, `ADAPTER` LoRAs) with live `/api/create` build progress.
   - **Local GGUF / Safetensors Importer**: Drag-and-drop local `.gguf` files directly into Ollama without manual CLI Modelfile authoring.
+  - **Model Update Checker, Registry Push & Ollama Cloud**: Detect upstream updates for installed models ("Update Available" badge), push custom Modelfile builds to `ollama.com` or private OCI registries (`POST /api/push`), and first-class handling of `:cloud` models.
   - **One-Click Apply to `ollama.service`**: Write `/etc/systemd/system/ollama.service.d/override.conf`, run `systemctl daemon-reload`, and restart `ollama.service` in a single PolicyKit-authenticated action.
   - **Model Disk & Cache Manager**: Inspect `OLLAMA_MODELS` blob storage usage, identify orphaned/duplicate layers, and assist with migrating model storage directories.
-- **Phase 10 — Chat Evaluation, Local RAG & Prompt Library**
+  - **Remote SSH Tunnel Manager & Multi-Host Failover**: Built-in `ssh -L` tunnel helper for connecting securely to remote GPU/homelab Ollama servers plus configurable automatic fallback rules (e.g., local GPU → homelab host → cloud API).
+- **Phase 10 — Chat Evaluation, Structured Outputs, Local RAG & Voice**
   - **Side-by-Side Model Compare ("Arena" Mode)**: Send a single prompt to two models simultaneously to compare output quality, TTFT, and tok/s side by side.
   - **Built-in Model Benchmark Suite**: Standardized local benchmarks (coding, reasoning, JSON adherence, long-context recall) with saved hardware leaderboards.
+  - **Batch Prompt / Dataset Runner**: Run CSV or JSONL prompt datasets through selected models with concurrency control and export structured results for evaluation and regression testing.
+  - **Structured Output / JSON Schema Builder**: Visual JSON Schema editor backed by Ollama's native `format` JSON-grammar constraint to test, validate, and export guaranteed structured outputs.
   - **Local RAG / Document & Folder Chat**: Attach PDFs, Markdown, or local code folders indexed with Ollama `/api/embed` (`nomic-embed-text`, `bge-m3`, etc.) and local SQLite vector search.
+  - **Local Voice Input (STT) & TTS**: Fully offline speech-to-text dictation (`whisper.cpp` / Faster-Whisper) and text-to-speech playback (`Piper` / `Kokoro`) right inside Chat Playground.
   - **Prompt & Persona Library**: Reusable system prompts and prompt templates shared across Chat Playground and Modelfile Studio.
 - **Phase 11 — Packaging, Distribution & Automated Linux Releases**
   - Finalize and verify the **Flatpak** bundle (`io.github.jemraider21.OllamaStudio`), custom application icon, `.desktop` file, and AppStream metadata.
